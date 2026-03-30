@@ -1,0 +1,1600 @@
+================================================================================
+  PHASE 2 — COMPLETE IMPLEMENTATION PLAN: BW SHIPPING OPTIMIZER
+  Date: March 30, 2026
+  Prerequisite: Read PHASE1_CONTEXT.txt first for full business context.
+================================================================================
+
+
+  HOW TO READ THIS DOCUMENT
+  ─────────────────────────
+  This document is written for a developer (or AI assistant) starting a new
+  session with zero context about Phase 2. It assumes you have read
+  PHASE1_CONTEXT.txt and understand the Phase 1 POC. If you haven't, stop
+  and read that first — it contains the business context, pain points, data
+  strategy, and the 9-agent recommendation pipeline.
+
+  This document covers:
+    Section 1:  Where Phase 1 left off — what exists, what doesn't
+    Section 2:  Phase 2 goals — what we're trying to achieve
+    Section 3:  The 7 workstreams of Phase 2 (detailed implementation plans)
+    Section 4:  New agents being added to the pipeline
+    Section 5:  Architecture changes — what changes from Phase 1
+    Section 6:  File-by-file implementation guide
+    Section 7:  New API endpoints being added
+    Section 8:  Frontend changes
+    Section 9:  Database schema changes
+    Section 10: Testing strategy
+    Section 11: Risk and dependency map
+    Section 12: Success metrics — how we know Phase 2 is done
+    Section 13: What Phase 2 does NOT include (Phase 3+ scope)
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+1. WHERE PHASE 1 LEFT OFF
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Phase 1 delivered a complete, working POC that runs on one command:
+
+  WHAT EXISTS AND WORKS:
+  ✓ 9-agent rule-based recommendation pipeline (recommender.py)
+  ✓ 30,000 synthetic shipments across 5 BW divisions, 3 years
+  ✓ SQLite database with 6 tables (carriers, carrier_rates, ltl_rates,
+    boxes, shipments, transit_routes)
+  ✓ FastAPI backend with 11 endpoints
+  ✓ Single-page HTML frontend with 3 tabs (Recommender, Analytics, History)
+  ✓ International routing (DHL, air freight, ocean LCL/FCL, 6 global hubs)
+  ✓ Analytics dashboard with 4 KPI cards, doughnut chart, bar chart,
+    division comparison table
+  ✓ USD/INR currency toggle with Lakhs/Crores formatting
+  ✓ One-command launcher (run.py) with --reset, --small, --no-data flags
+
+  WHAT EXISTS BUT IS NOT WIRED:
+  ◐ XGBoost carrier selection model (XGBClassifier) — trained on synthetic
+    data, ~94% accuracy, saved to backend/models/carrier_model.pkl
+  ◐ XGBoost cost prediction model (XGBRegressor) — trained on synthetic
+    data, ~8-12% MAPE, saved to backend/models/cost_model.pkl
+  ◐ Label encoders saved to backend/models/label_encoders.pkl
+  ◐ Inference functions exist: predict_carrier() and predict_cost() in
+    train_models.py — but they are NOT called from the /api/recommend
+    endpoint yet
+
+  WHAT DOES NOT EXIST AT ALL:
+  ✗ No real BW data — everything is synthetic
+  ✗ No live carrier API integration — rates come from static SQLite tables
+  ✗ No parcel invoice audit — no way to compare quoted vs. billed
+  ✗ No ERP integration — no connection to Infor XA or SyteLine
+  ✗ No route optimization — no multi-stop VRP solver
+  ✗ No authentication — anyone with the URL can access everything
+  ✗ No cloud deployment — runs only on localhost
+  ✗ No model versioning — no way to compare model v1 vs v2
+  ✗ No feedback loop — no way to capture when a clerk overrides the AI
+  ✗ No anomaly detection — no flagging of cost spikes or unusual patterns
+  ✗ No shipment consolidation — no combining small shipments into larger
+  ✗ No carrier performance tracking — no on-time % by lane
+
+  CURRENT FILE STRUCTURE:
+  d:/shipping optimizer/
+  ├── PHASE1_CONTEXT.txt           (complete Phase 1 documentation)
+  ├── PHASE2_CONTEXT.txt           (this document)
+  ├── BRAINSTORM.md                (original research and architecture)
+  ├── run.py                       (launcher)
+  ├── backend/
+  │   ├── constants.py             (zones, divisions, categories, rates)
+  │   ├── database.py              (schema, seeding — 46 KB)
+  │   ├── recommender.py           (9-step rule engine — 14 KB)
+  │   ├── international_routes.py  (DHL, air, ocean routing — 14 KB)
+  │   ├── generate_data.py         (synthetic data generator — 16 KB)
+  │   ├── train_models.py          (XGBoost training — 8.8 KB)
+  │   ├── main.py                  (FastAPI — 18 KB)
+  │   ├── requirements.txt         (6 packages)
+  │   ├── shipping.db              (SQLite — 6.9 MB, runtime-generated)
+  │   └── models/                  (created by train_models.py)
+  │       ├── carrier_model.pkl
+  │       ├── cost_model.pkl
+  │       └── label_encoders.pkl
+  ├── frontend/
+  │   └── index.html               (single-page UI — 51 KB)
+  └── .claude/
+      └── settings.local.json
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+2. PHASE 2 GOALS — WHAT WE'RE TRYING TO ACHIEVE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Phase 1 proved the concept: "Yes, an AI-based recommendation engine can
+identify 9-12% savings opportunity across BW's shipping operations."
+
+Phase 2 answers the next question: "Can it actually work with our real
+data, real carriers, and real systems?"
+
+────────────────────────────────────────────────────────────────────────────────
+THE FIVE GOALS OF PHASE 2
+────────────────────────────────────────────────────────────────────────────────
+
+  GOAL 1: WIRE THE ML MODELS INTO THE LIVE RECOMMENDATION PIPELINE
+  ─────────────────────────────────────────────────────────────────
+  The XGBoost models are trained and sitting in backend/models/. They need
+  to be integrated into the /api/recommend endpoint so that every
+  recommendation now includes:
+    - The rule-based recommendation (what the 9-step pipeline says)
+    - The ML-based recommendation (what the XGBClassifier predicts)
+    - A confidence score (how confident the ML model is)
+    - A "should-cost" estimate (what the XGBRegressor predicts this
+      shipment should cost — for anomaly detection)
+
+  The rule-based engine remains THE PRIMARY recommendation. The ML model
+  is a secondary signal that adds confidence scoring and catches edge
+  cases the rules miss. This is deliberate: in enterprise shipping,
+  explainability matters more than marginal accuracy. A shipping clerk
+  needs to understand WHY FedEx Ground was recommended — "it's $3.20
+  cheaper than UPS Ground on Zone 5" is trustworthy. "The model says so
+  with 87% confidence" is not enough by itself.
+
+  WHY THIS MATTERS:
+  The ML model learns patterns that rules can't express:
+    - "On Tuesdays, UPS Ground to California is 6 hours faster than their
+      published transit time" (learned from on-time data)
+    - "For the 20-40 lb weight bracket in Zone 4, FedEx Ground actually
+      beats UPS Ground 73% of the time, not the 55% the rate table implies"
+      (learned from actual billed costs that differ from quoted rates)
+    - "BW Papersystems shipments to Florida cluster around 12-15 lbs —
+      at that weight, the DIM weight crossover makes the Medium box
+      consistently better than the Large box" (learned from cost outcomes)
+
+
+  GOAL 2: BUILD A REAL DATA INGESTION PIPELINE
+  ────────────────────────────────────────────
+  Replace the 30,000 synthetic shipments with REAL BW shipment data.
+  BW's data comes from Infor XA (iSeries) and Infor CloudSuite Industrial
+  (SyteLine). The most likely export format is CSV or Excel, possibly
+  pulled from an ODBC connection to the iSeries.
+
+  This is the hardest workstream because:
+    - BW has 145+ acquired companies, each with different data schemas
+    - Carrier names are not standardized ("UPS", "United Parcel", "UPS GND",
+      "UPS-GROUND" may all appear in different division exports)
+    - Weight units may vary (lbs vs kg, especially for international plants)
+    - Addresses may be incomplete or inconsistent
+    - Some divisions may have 50,000 shipments, others may have 500
+    - Date formats may vary across divisions
+
+  The pipeline must handle all of this and produce a clean, unified dataset
+  that the ML models and analytics can consume.
+
+
+  GOAL 3: INTEGRATE LIVE CARRIER RATE SHOPPING
+  ────────────────────────────────────────────
+  Replace the static SQLite rate tables with real-time rate quotes from
+  carrier APIs. The recommended approach is to use a multi-carrier
+  aggregator like EasyPost (US-focused, 100+ carriers) or nShift
+  (Europe-focused, strong for international).
+
+  This means the Cost Calculation Agent (Agent 6) will query live APIs
+  instead of (or in addition to) the SQLite rate tables. The benefits:
+    - Real rates, not estimated rates
+    - Access to 100+ carrier services (not just the 10 we seeded)
+    - Negotiated rate tiers (BW's actual contract rates, not published)
+    - Real-time fuel surcharge application (not static 16.25%)
+    - Ability to generate shipping labels directly from the recommendation
+    - Tracking number generation for booked shipments
+
+
+  GOAL 4: BUILD THE PARCEL INVOICE AUDIT MODULE
+  ─────────────────────────────────────────────
+  This is the "money recovery" module. Industry data shows 2-5% of parcel
+  spend is recoverable through systematic audit. For a company spending
+  $45-90M/year on shipping, that's $900K-$4.5M/year in recoverable costs.
+
+  The audit module compares:
+    - What was quoted at booking time (from the rate shopping API)
+    - What was actually billed on the carrier invoice (from EDI 210 or CSV)
+    - What the ML model predicted the shipment should cost
+
+  Any discrepancy above a threshold ($2 or 5%, whichever is greater) is
+  flagged for review. Common discrepancy types:
+    - DIM weight overcharge (carrier measured different dimensions)
+    - Residential delivery surcharge on a commercial address
+    - Delivery guarantee failure (late delivery = refund owed)
+    - Fuel surcharge applied at a higher rate than the contract specifies
+    - Duplicate billing
+    - Incorrect zone assignment
+
+
+  GOAL 5: ADD ADVANCED ANALYTICS AND FEEDBACK LOOPS
+  ─────────────────────────────────────────────────
+  Phase 1 analytics show what happened. Phase 2 analytics must also show:
+    - What the ML model would have recommended vs. what was chosen
+    - When did a clerk override the AI? Why? (capture feedback)
+    - Carrier performance scores (on-time %, damage rate) by lane
+    - Anomaly detection — flag shipments where actual cost >> predicted
+    - Model performance dashboard (accuracy over time, feature importance)
+    - A/B comparison: rule engine vs. ML model, which saves more?
+
+  The feedback loop is critical for model improvement. Every time a clerk
+  overrides the AI recommendation and picks a different carrier, that
+  override and its reason need to be captured and fed back into training
+  data. Over time, this makes the model learn enterprise-specific
+  preferences that rules can't capture.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+3. THE 7 WORKSTREAMS OF PHASE 2 — DETAILED IMPLEMENTATION
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+████████████████████████████████████████████████████████████████████████████████
+  WORKSTREAM 1: ML MODEL INTEGRATION
+  Priority: HIGHEST — this is the core deliverable of Phase 2
+  Estimated effort: 2-3 days
+  Dependencies: Phase 1 complete (it is)
+  Files affected: recommender.py, main.py, train_models.py, index.html
+████████████████████████████████████████████████████████████████████████████████
+
+WHAT WE'RE BUILDING:
+  The ML models (already trained) need to be wired into the live
+  recommendation pipeline. Currently, when a user submits a shipment via
+  POST /api/recommend, only the rule-based engine runs. After this
+  workstream, both the rule engine AND the ML model will run on every
+  request, and the response will include both signals.
+
+STEP-BY-STEP IMPLEMENTATION:
+
+  STEP 1.1 — Create ML Inference Service
+  ────────────────────────────────────────
+  File: NEW — backend/ml_service.py
+
+  This module loads the trained models at server startup (not per-request)
+  and provides two functions: predict_carrier() and predict_cost().
+
+  Why a separate module? Because train_models.py is a training script
+  (runs offline, takes minutes). The inference service is a runtime module
+  (loads models once, predicts in milliseconds). Mixing them creates
+  import confusion and startup overhead.
+
+  What it does:
+    - On import, loads carrier_model.pkl, cost_model.pkl, label_encoders.pkl
+      from backend/models/ (lazy-loaded on first call to avoid startup
+      delay if models don't exist yet)
+    - predict_carrier(features_dict) → returns:
+        {
+          "predicted_carrier": "fedex_ground",
+          "confidence": 0.87,           ← probability of top class
+          "top_3": [                     ← top 3 predictions with probs
+            {"carrier": "fedex_ground", "probability": 0.87},
+            {"carrier": "ups_ground",   "probability": 0.09},
+            {"carrier": "fedex_2day",   "probability": 0.03},
+          ]
+        }
+    - predict_cost(features_dict) → returns:
+        {
+          "predicted_cost": 31.20,      ← what ML thinks this should cost
+          "prediction_interval": [27.50, 34.90],  ← 80% confidence interval
+        }
+    - If models don't exist (haven't been trained yet), both functions
+      return None gracefully — the system falls back to rule-only mode.
+      This is important because the system must work without ML models.
+
+  STEP 1.2 — Integrate ML into the Recommendation Pipeline
+  ─────────────────────────────────────────────────────────
+  File: recommender.py (modify get_recommendations())
+
+  After the rule engine produces its ranked list (Step 7 in the current
+  pipeline), add a new step:
+
+    Step 7b — ML Enhancement (NEW)
+      1. Build feature vector from the current shipment:
+           zone, billable_weight, dim_weight, weight_lb, deadline_days,
+           is_international, month, day_of_week, freight_class_enc,
+           division_enc
+      2. Call ml_service.predict_carrier(features) → get ML's top pick
+      3. Call ml_service.predict_cost(features) → get "should-cost" estimate
+      4. Attach to each recommendation:
+           - ml_confidence: how confident ML is that this carrier is optimal
+           - ml_agrees: boolean — does ML agree with the rule engine's #1?
+           - should_cost: ML's predicted cost for this specific option
+           - cost_anomaly: flag if rule-calculated cost >> ML predicted cost
+             (potential rate table staleness or data error)
+
+  The rule engine's ranking is NOT changed by the ML model. The ML model
+  adds metadata to help the shipping clerk make a more informed decision.
+
+  Example response after ML integration:
+    {
+      "carrier": "fedex_ground",
+      "cost": 31.59,
+      "transit_days": 5,
+      "badges": ["Best Rate"],
+      "is_recommended": true,
+      "ml_insight": {                          ← NEW FIELD
+        "ml_agrees": true,                     ← ML also picks FedEx Ground
+        "ml_confidence": 0.87,                 ← 87% confident
+        "should_cost": 31.20,                  ← ML thinks it should cost $31.20
+        "cost_delta": 0.39,                    ← actual - predicted
+        "cost_anomaly": false                  ← no anomaly (delta < threshold)
+      }
+    }
+
+  STEP 1.3 — Add ML Toggle to Frontend
+  ──────────────────────────────────────
+  File: frontend/index.html
+
+  Add a toggle switch on the Recommender tab: "Show ML Insights"
+  When enabled, each carrier card shows:
+    - A small badge: "ML Agrees ✓" (green) or "ML Disagrees" (amber)
+    - Confidence bar (visual, like a progress bar: 87%)
+    - Should-cost comparison: "ML predicts $31.20 — actual rate $31.59"
+    - If cost_anomaly is true: red warning "This rate is 25% above expected"
+
+  When disabled (default for shipping clerks who don't care about ML):
+    - Cards look exactly the same as Phase 1 — no ML clutter
+
+  This toggle is important for adoption. Supply chain managers want to see
+  ML insights. Shipping clerks want to see "pick this carrier, it's
+  cheapest." Forcing ML UI on clerks will hurt adoption.
+
+  STEP 1.4 — Add Model Performance Tracking
+  ───────────────────────────────────────────
+  File: NEW — backend/ml_tracker.py
+
+  Every time a recommendation is made, log:
+    - Timestamp
+    - Rule engine's top pick
+    - ML model's top pick
+    - Whether they agreed
+    - ML confidence score
+    - Actual cost (from rule engine rate tables)
+    - ML predicted cost
+    - Did the user accept the recommendation? (captured later via feedback)
+
+  Store in a new SQLite table: ml_predictions
+
+  This data enables:
+    - Model accuracy tracking over time
+    - A/B comparison: when rule and ML disagree, which one was right?
+    - Drift detection: if ML accuracy drops below threshold, alert for
+      retraining
+    - Feature importance visualization on the analytics dashboard
+
+  STEP 1.5 — Add Model Retraining Pipeline
+  ──────────────────────────────────────────
+  File: train_models.py (modify)
+
+  Currently train_models.py trains once on the full dataset. Enhance it:
+    - Accept a --retrain flag that trains on latest data and saves new
+      model versions (carrier_model_v2.pkl, etc.)
+    - Keep the last 3 model versions for rollback
+    - Log training metrics (accuracy, MAPE) to a training_log.json
+    - Add a --compare flag that runs both old and new model on holdout
+      data and prints a comparison table
+    - Add scheduled retraining support (monthly via cron or manual trigger)
+
+  STEP 1.6 — Add A/B Comparison Endpoint
+  ────────────────────────────────────────
+  File: main.py (add new endpoint)
+
+  New endpoint: GET /api/ml/performance
+  Returns:
+    {
+      "total_predictions": 1234,
+      "rule_ml_agreement_rate": 0.89,    ← agree 89% of the time
+      "rule_win_rate": 0.45,             ← when they disagree, rule was right 45%
+      "ml_win_rate": 0.55,              ← ML was right 55% (on cost outcome)
+      "avg_ml_confidence": 0.82,
+      "avg_cost_prediction_error": 2.30, ← $2.30 average error
+      "model_version": "v1",
+      "last_trained": "2026-03-28",
+      "feature_importance": [            ← top features driving ML decisions
+        {"feature": "billable_weight", "importance": 0.32},
+        {"feature": "zone", "importance": 0.28},
+        ...
+      ]
+    }
+
+
+████████████████████████████████████████████████████████████████████████████████
+  WORKSTREAM 2: REAL DATA INGESTION PIPELINE
+  Priority: HIGH — this is what makes Phase 2 real
+  Estimated effort: 3-5 days
+  Dependencies: Access to BW shipment data exports (CSV/Excel)
+  Files affected: NEW files + database.py + generate_data.py
+████████████████████████████████████████████████████████████████████████████████
+
+WHAT WE'RE BUILDING:
+  A pipeline that can take raw shipment data from BW's ERP systems
+  (Infor XA / SyteLine), clean it, normalize it, and load it into the
+  same database schema that the rule engine and ML models already use.
+  The pipeline must handle the messy reality of enterprise data: different
+  field names, inconsistent carrier names, missing values, unit mismatches.
+
+WHY THIS IS THE HARDEST WORKSTREAM:
+  BW has 145+ acquired companies. Each one may export data differently:
+    - Division A: "UPS Ground" | Division B: "UPS GND" | Division C: "UPSGRD"
+    - Division A: dates as "2024-03-15" | Division B: "03/15/2024" | Division C: "15-Mar-2024"
+    - Division A: weights in lbs | International divisions: weights in kg
+    - Some divisions track dimensions, others don't
+    - Some divisions track carrier cost, others only track total freight cost
+    - Address formats: "123 Main St, Apt 4" vs "123 MAIN ST APT4" vs "123 Main Street #4"
+
+STEP-BY-STEP IMPLEMENTATION:
+
+  STEP 2.1 — Define Expected Input Schema
+  ─────────────────────────────────────────
+  File: NEW — backend/data_ingestion/schema.py
+
+  Define the canonical input schema — what fields we expect, what's
+  required vs. optional, and what types they should be:
+
+    REQUIRED FIELDS:
+      shipment_date:    date       (any parseable format)
+      division:         string     (BW division name or code)
+      origin_state:     string     (2-letter US state code, or country)
+      dest_state:       string     (2-letter state code, or blank for intl)
+      dest_country:     string     (2-letter ISO code, default "US")
+      weight:           number     (in lbs or kg — must specify unit)
+      carrier:          string     (carrier name — will be normalized)
+      service_level:    string     (ground/2day/overnight/economy/express)
+      actual_cost:      number     (in USD)
+
+    OPTIONAL FIELDS (improve ML model quality if present):
+      length_in:        number     (package length in inches)
+      width_in:         number     (package width in inches)
+      height_in:        number     (package height in inches)
+      deadline_days:    number     (required delivery in N days)
+      product_category: string     (from our 8 categories, or unmapped)
+      tracking_number:  string     (for audit trail)
+      delivery_date:    date       (actual delivery — for on-time analysis)
+      po_number:        string     (purchase order reference)
+      billed_cost:      number     (from carrier invoice, if different)
+
+  STEP 2.2 — Build Carrier Name Normalizer
+  ──────────────────────────────────────────
+  File: NEW — backend/data_ingestion/normalizers.py
+
+  A fuzzy matching system that maps messy carrier names to our canonical
+  service codes. This is critical because if carrier names don't match,
+  the ML model can't train and the analytics can't aggregate.
+
+  Approach:
+    1. Exact match dictionary (covers 80% of cases):
+         "UPS Ground" → "ups_ground"
+         "UPS GND" → "ups_ground"
+         "UPSGRD" → "ups_ground"
+         "United Parcel Service Ground" → "ups_ground"
+         "FedEx Home Delivery" → "fedex_ground"  (Home Delivery ≈ Ground)
+         "FEDEX 2 DAY" → "fedex_2day"
+         "DHL WORLDWIDE EXPRESS" → "dhl_express"
+         ... (50-100 variations per carrier)
+
+    2. Fuzzy match fallback (covers the next 15%):
+         Use difflib.SequenceMatcher or thefuzz library to match against
+         known carrier names. If similarity > 0.8, auto-map. If 0.6-0.8,
+         flag for manual review.
+
+    3. Unknown carrier bucket (covers the last 5%):
+         If no match found, log the carrier name and flag the shipment.
+         These get reviewed manually and added to the dictionary.
+
+  Similar normalizers needed for:
+    - State names ("California" → "CA", "Calif." → "CA")
+    - Service levels ("Next Day" → "overnight", "Standard" → "ground")
+    - Weight unit detection (heuristic: if weight > 500 and division is
+      in Europe, probably kg not lbs)
+    - Date format detection (try multiple parsers, pick the one that works)
+    - Country code normalization ("USA" → "US", "United States" → "US",
+      "Deutschland" → "DE")
+
+  STEP 2.3 — Build CSV/Excel Import Pipeline
+  ────────────────────────────────────────────
+  File: NEW — backend/data_ingestion/importer.py
+
+  The main import pipeline:
+
+    1. DETECT FORMAT
+       - Read file extension (.csv, .xlsx, .xls, .tsv)
+       - For CSV: detect delimiter (, or ; or \t), encoding (UTF-8, Latin-1)
+       - For Excel: read sheet names, use first sheet unless specified
+
+    2. MAP COLUMNS
+       - Try to auto-detect column mapping using header names:
+         "Ship Date", "Shipment Date", "Date Shipped" → shipment_date
+         "Weight (lbs)", "Gross Weight", "Ship Weight" → weight
+         "Carrier", "Carrier Name", "Shipper" → carrier
+       - If auto-detect fails, require a column mapping config file
+       - Log all mapping decisions for audit trail
+
+    3. VALIDATE
+       For each row:
+         - Is shipment_date a valid date? (reject future dates > 1 month)
+         - Is weight > 0 and < 50,000 lbs? (flag outliers)
+         - Is actual_cost > 0 and < $50,000? (flag outliers)
+         - Is origin_state a valid US state or country code?
+         - Is carrier name resolvable? (via normalizer)
+       Collect all validation errors into a report. Don't fail the whole
+       import on one bad row — skip bad rows and report them.
+
+    4. ENRICH
+       For rows missing dimensions (very common):
+         - Estimate from weight using the weight-to-volume heuristics from
+           generate_data.py (this is what synthetic data already does)
+         - Flag as estimated, not measured
+       For rows missing deadline_days:
+         - Default to 5 business days (most common for ground parcel)
+         - Flag as estimated
+       For rows missing product_category:
+         - Default to "standard_parts"
+         - If division is known and has a primary product type, use that
+       Calculate fields that the schema needs but raw data won't have:
+         - dim_weight (from dimensions)
+         - billable_weight (max of actual and DIM)
+         - zone (from origin/dest state mapping)
+         - freight_class (from density, if weight ≥ 150 lbs)
+         - optimal_carrier and optimal_cost (run rule engine on each row)
+         - savings_opportunity (actual - optimal)
+         - was_optimal flag (true if carrier used = optimal carrier)
+
+    5. DEDUPLICATE
+       Check if shipment already exists (by tracking_number + date, or by
+       hash of division + date + weight + cost). Skip duplicates.
+       This enables incremental imports — run the importer monthly and it
+       only adds new shipments.
+
+    6. INSERT
+       Bulk insert cleaned rows into the shipments table.
+       Log: X rows imported, Y rows skipped (with reasons), Z duplicates.
+
+  STEP 2.4 — Build Import CLI
+  ────────────────────────────
+  File: NEW — backend/data_ingestion/cli.py
+
+  Command-line interface for the import pipeline:
+
+    python -m data_ingestion.cli import data/bw_packaging_2024.csv \
+        --division "BW Packaging" \
+        --weight-unit lbs \
+        --date-format "%m/%d/%Y"
+
+    python -m data_ingestion.cli import data/bw_converting_export.xlsx \
+        --division "BW Converting" \
+        --column-map config/converting_columns.json
+
+    python -m data_ingestion.cli validate data/raw_export.csv
+        # Just validates, doesn't import — shows what would happen
+
+    python -m data_ingestion.cli stats
+        # Shows current DB state: how many shipments per division, date range
+
+  STEP 2.5 — Build Import Dashboard on Frontend
+  ───────────────────────────────────────────────
+  File: frontend/index.html (add new tab or section)
+
+  Add a "Data Management" section (visible only to admin/manager role):
+    - Upload CSV/Excel files via drag-and-drop
+    - Show import preview (first 10 rows, column mapping)
+    - Show validation report (how many rows pass, how many fail, why)
+    - Show import progress bar
+    - Show import history (when was data last imported, by whom, how many rows)
+    - Show data quality metrics (% of rows with estimated dimensions,
+      % of carriers auto-matched vs. manually mapped)
+
+
+████████████████████████████████████████████████████████████████████████████████
+  WORKSTREAM 3: LIVE CARRIER RATE SHOPPING (EasyPost Integration)
+  Priority: HIGH — replaces static rates with real market rates
+  Estimated effort: 2-3 days
+  Dependencies: EasyPost API key or nShift account
+  Files affected: recommender.py, main.py, NEW carrier_api.py, constants.py
+████████████████████████████████████████████████████████████████████████████████
+
+WHAT WE'RE BUILDING:
+  Replace the static SQLite rate tables (carrier_rates, ltl_rates) with
+  real-time rate quotes from carrier APIs. The recommended aggregator is
+  EasyPost (easypost.com) — a single API that connects to 100+ carriers
+  and returns real-time rates, generates labels, and provides tracking.
+
+  Alternative: nShift (formerly Unifaun) for European carriers, or
+  Shipium for ML-optimized multi-carrier selection.
+
+WHY THIS MATTERS:
+  Phase 1 rates are seeded from realistic 2024-era published rates. But:
+    - BW's negotiated rates are different (and lower) than published rates
+    - Fuel surcharges change weekly
+    - Carrier rates change annually (GRI — General Rate Increase, usually
+      January, typically 5-7%)
+    - New carrier services launch (FedEx Economy, UPS SurePost, etc.)
+    - Zone-level pricing changes when carrier networks reorganize
+    - LTL rates are especially volatile (capacity-driven)
+
+  With live rates, the recommendation engine gives real answers, not
+  estimated answers. The difference matters: a $2 error on a $30 shipment
+  is 7%. Across 30,000 shipments/year, that's significant.
+
+STEP-BY-STEP IMPLEMENTATION:
+
+  STEP 3.1 — Create Carrier API Abstraction Layer
+  ─────────────────────────────────────────────────
+  File: NEW — backend/carrier_api.py
+
+  An abstraction layer that sits between the recommendation engine and
+  the carrier APIs. This exists so we can:
+    - Swap EasyPost for nShift (or any other provider) without touching
+      the recommendation engine
+    - Fall back to SQLite rate tables if the API is down or slow
+    - Cache rates to reduce API calls (and costs — EasyPost charges
+      per label, not per rate query, but we still want to be efficient)
+
+  Interface:
+    get_live_rates(
+      origin_zip: str,        # "53703" (more precise than state)
+      dest_zip: str,          # "90210"
+      weight_lb: float,
+      length_in: float,
+      width_in: float,
+      height_in: float,
+      ship_date: date,
+    ) → list[CarrierRate]
+
+    CarrierRate:
+      carrier_code: str       # "ups_ground"
+      carrier_name: str       # "UPS Ground"
+      cost: float             # 28.54
+      transit_days: int       # 5
+      delivery_date: date     # 2026-04-04
+      rate_id: str            # "rate_abc123" (for booking)
+      is_live: bool           # true (vs. false for SQLite fallback)
+      rate_detail: {
+        base_rate: float,
+        fuel_surcharge: float,
+        surcharges: list[{name, amount}],
+      }
+
+  STEP 3.2 — Implement EasyPost Adapter
+  ───────────────────────────────────────
+  File: NEW — backend/carrier_api_easypost.py
+
+  EasyPost-specific implementation:
+    1. Create a Shipment object with from/to addresses and parcel dimensions
+    2. Call shipment.get_rates() — returns rates from all connected carriers
+    3. Map EasyPost carrier names to our canonical service codes
+    4. Handle errors: API timeout (fall back to SQLite), invalid address
+       (return error to user), rate not available (skip that carrier)
+
+  EasyPost API flow:
+    # Create shipment
+    shipment = easypost.Shipment.create(
+        from_address = {"zip": "53703", "country": "US"},
+        to_address   = {"zip": "90210", "country": "US"},
+        parcel       = {"weight": 31.0, "length": 22, "width": 16, "height": 12},
+    )
+    # Get rates
+    for rate in shipment.rates:
+        # rate.carrier = "UPS", rate.service = "Ground",
+        # rate.rate = "28.54", rate.delivery_days = 5
+
+  STEP 3.3 — Implement Rate Caching Layer
+  ─────────────────────────────────────────
+  Cache key: hash(origin_zip, dest_zip, weight_bracket, dims_bracket, date)
+  TTL: 15 minutes (rates don't change faster than this)
+  Storage: In-memory dict (good enough for single-server POC)
+
+  Why bracket instead of exact? To increase cache hit rate. If someone
+  asks for 31.0 lbs and someone else asks for 31.5 lbs on the same lane,
+  the rate is almost certainly identical. Bracket to nearest 5 lbs.
+
+  STEP 3.4 — Modify Cost Calculation Agent (Agent 6)
+  ────────────────────────────────────────────────────
+  File: recommender.py (modify)
+
+  Current: Agent 6 always queries SQLite rate tables.
+  After: Agent 6 tries live rates first, falls back to SQLite.
+
+  Logic:
+    1. Check if carrier_api module is configured (API key present)
+    2. If yes: call get_live_rates() → get real rates
+    3. If no, or if API fails: fall back to SQLite rate tables (existing code)
+    4. In the response, mark each rate as is_live=true or is_live=false
+       so the frontend can show "Live Rate" vs. "Estimated Rate" badges
+
+  STEP 3.5 — Add "Book Shipment" Capability
+  ───────────────────────────────────────────
+  File: main.py (add new endpoint)
+
+  New endpoint: POST /api/book
+  Request: { rate_id: "rate_abc123", shipment_details: {...} }
+  Response: {
+    tracking_number: "1Z999AA10123456784",
+    label_url: "https://easypost.com/labels/abc123.pdf",
+    carrier: "UPS Ground",
+    cost: 28.54,
+    estimated_delivery: "2026-04-04"
+  }
+
+  This closes the loop: recommend → approve → book → track.
+  In Phase 1, the system only recommends. In Phase 2, it can also book.
+
+  STEP 3.6 — Add ZIP Code Support
+  ─────────────────────────────────
+  Live carrier APIs need ZIP codes, not just state codes. The frontend
+  input form needs origin_zip and dest_zip fields (in addition to or
+  replacing origin_state and dest_state).
+
+  For backward compatibility with existing synthetic data (which only has
+  state codes), the system should:
+    - Use ZIP codes when available (from the form or imported data)
+    - Fall back to a representative ZIP for each state when ZIP is missing
+      (e.g., "WI" → "53703" for Madison, WI — BW Packaging HQ area)
+
+
+████████████████████████████████████████████████████████████████████████████████
+  WORKSTREAM 4: PARCEL INVOICE AUDIT MODULE
+  Priority: MEDIUM-HIGH — direct revenue recovery
+  Estimated effort: 3-4 days
+  Dependencies: Carrier invoice data (EDI 210 or CSV exports)
+  Files affected: NEW audit module + main.py + index.html + database.py
+████████████████████████████████████████████████████████████████████████████████
+
+WHAT WE'RE BUILDING:
+  A module that compares what was quoted/predicted for a shipment against
+  what was actually billed on the carrier invoice. Discrepancies above a
+  threshold are flagged for review and potential refund claim.
+
+WHY THIS RECOVERS REAL MONEY:
+  Carrier billing errors are not malicious — they're a consequence of
+  complex, automated billing systems processing millions of parcels.
+  But they consistently favor the carrier. Industry studies (Shipware,
+  71lbs, Refund Retriever) consistently show 2-5% of parcel spend is
+  recoverable. At BW's scale, that's hundreds of thousands per year.
+
+  Common discrepancy types:
+    1. DIM WEIGHT OVERCHARGE — carrier measured different dimensions than
+       the shipper recorded. Box was 20×16×12" but carrier scanner read
+       21×17×13" (rounding up). DIM weight goes from 28 lbs to 33 lbs.
+       Cost difference: $3-8 per shipment.
+
+    2. RESIDENTIAL DELIVERY SURCHARGE — carrier classified a commercial
+       address as residential. Surcharge: $5-7 per shipment. Very common
+       for businesses in mixed-use buildings or home offices.
+
+    3. DELIVERY GUARANTEE FAILURE — UPS and FedEx guarantee delivery by
+       a specific time for Express services. If they miss it, you're owed
+       a full refund of the shipping cost. But you have to file the claim
+       within 15 days (UPS) or 30 days (FedEx). Without automated tracking,
+       these refunds are never claimed.
+
+    4. DUPLICATE BILLING — same shipment billed twice. Rare but happens,
+       especially during system migrations or when a shipment is re-routed.
+
+    5. INCORRECT ZONE — carrier billed at a higher zone than the actual
+       origin-destination pair warrants. Zone 6 rate applied to a Zone 5
+       distance.
+
+    6. FUEL SURCHARGE RATE MISMATCH — contracted fuel surcharge rate is
+       14.5% but invoice shows 16.25% (the published rate, not the
+       negotiated rate).
+
+STEP-BY-STEP IMPLEMENTATION:
+
+  STEP 4.1 — Define Invoice Import Schema
+  ─────────────────────────────────────────
+  File: NEW — backend/audit/invoice_schema.py
+
+  Expected fields from carrier invoices:
+    tracking_number:       string     (links to our shipment record)
+    invoice_date:          date
+    carrier:               string
+    service_level:         string
+    billed_weight_lb:      number     (what carrier says the weight is)
+    billed_dim_weight_lb:  number     (what carrier says the DIM weight is)
+    billed_zone:           int        (what zone carrier used)
+    base_charge:           number
+    fuel_surcharge:        number
+    surcharges:            list       (residential, delivery area, etc.)
+    total_billed:          number
+    delivery_date:         date       (when it was actually delivered)
+    guaranteed_date:       date       (when it was supposed to be delivered)
+
+  STEP 4.2 — Build Invoice Import Pipeline
+  ──────────────────────────────────────────
+  File: NEW — backend/audit/invoice_importer.py
+
+  Similar to the shipment importer but for carrier invoices:
+    1. Parse UPS/FedEx/DHL invoice format (EDI 210 or CSV)
+    2. Match each invoice line to a shipment record (by tracking number)
+    3. Store in a new table: invoice_lines
+    4. Flag unmatched invoice lines (shipment not in our system)
+
+  STEP 4.3 — Build Discrepancy Detection Engine
+  ───────────────────────────────────────────────
+  File: NEW — backend/audit/discrepancy_engine.py
+
+  For each matched shipment + invoice pair:
+    1. Compare our billed weight vs. carrier billed weight
+       → If carrier's is higher by > 1 lb: FLAG "DIM/Weight Overcharge"
+    2. Compare our zone vs. carrier's zone
+       → If carrier's zone is higher: FLAG "Zone Mismatch"
+    3. Check for residential surcharge
+       → If address is commercial (from our data) but carrier charged
+         residential surcharge: FLAG "Residential Surcharge Error"
+    4. Check delivery guarantee
+       → If service is Express/Overnight AND delivery_date > guaranteed_date:
+         FLAG "Late Delivery — Refund Eligible"
+    5. Compare our calculated cost vs. billed total
+       → If billed > calculated by more than max($2, 5%):
+         FLAG "Cost Overcharge" with specific amount
+    6. Check for fuel surcharge rate
+       → If contracted rate is known and billed rate is higher:
+         FLAG "Fuel Surcharge Overcharge"
+
+  Each flag generates a discrepancy record with:
+    - Shipment ID, tracking number
+    - Discrepancy type
+    - Expected value vs. billed value
+    - Dollar impact (how much we're owed)
+    - Confidence (high/medium/low based on data quality)
+    - Recommended action (file claim, investigate, ignore)
+
+  STEP 4.4 — Build Audit Dashboard
+  ──────────────────────────────────
+  File: frontend/index.html (add new tab)
+
+  New "Audit" tab showing:
+    - Total recoverable amount (headline number — this gets attention)
+    - Breakdown by discrepancy type (pie chart)
+    - Breakdown by carrier (which carrier overbills the most?)
+    - List of flagged shipments with one-click "File Claim" action
+    - Claim status tracking (filed, pending, refunded, denied)
+    - Monthly recovery trend chart
+
+  STEP 4.5 — Add Audit API Endpoints
+  ────────────────────────────────────
+  New endpoints:
+    POST /api/audit/import-invoice      Upload carrier invoice
+    GET  /api/audit/summary             Total recoverable, by type, by carrier
+    GET  /api/audit/discrepancies       Paginated list of flagged shipments
+    POST /api/audit/file-claim          Mark a discrepancy as "claim filed"
+    GET  /api/audit/claims              Track claim status
+
+
+████████████████████████████████████████████████████████████████████████████████
+  WORKSTREAM 5: ADVANCED ANALYTICS & FEEDBACK LOOP
+  Priority: MEDIUM — makes the system learn and improve
+  Estimated effort: 2-3 days
+  Dependencies: Workstreams 1 and 2
+  Files affected: main.py, index.html, NEW tables, NEW endpoints
+████████████████████████████████████████████████████████████████████████████████
+
+WHAT WE'RE BUILDING:
+
+  PART A: CARRIER PERFORMANCE SCORECARDS
+  ──────────────────────────────────────
+  Track actual carrier performance, not just cost:
+    - On-time delivery % by carrier × lane (zone)
+    - Damage/claim rate by carrier (if tracked)
+    - Average transit time vs. published transit time
+    - Delivery consistency (standard deviation of transit days)
+
+  This feeds into the Ranking Agent: a carrier that's $2 cheaper but
+  delivers late 15% of the time may not be the best choice. The current
+  system only ranks by cost. Phase 2 adds a reliability factor.
+
+  New table: carrier_performance
+    carrier_code, zone, total_shipments, on_time_count, late_count,
+    avg_transit_days, published_transit_days, damage_count,
+    last_updated
+
+  New endpoint: GET /api/analytics/carrier-performance
+  Frontend: New "Carrier Scorecards" view in the Analytics tab
+
+  PART B: RECOMMENDATION FEEDBACK CAPTURE
+  ────────────────────────────────────────
+  When a shipping clerk gets a recommendation but picks a different
+  carrier, capture that override:
+    - What was recommended (carrier, cost)
+    - What was chosen instead (carrier, cost)
+    - Why (dropdown: "Customer requested specific carrier", "Pickup
+      already scheduled", "Don't trust the recommendation", "Other")
+    - Free-text notes
+
+  This is THE critical feedback signal for model retraining. If the model
+  consistently recommends FedEx Ground for Zone 5 shipments but clerks
+  override to UPS Ground because "UPS pickup is already scheduled at our
+  dock every day at 3pm" — that's a real-world constraint the model needs
+  to learn.
+
+  New table: recommendation_feedback
+    shipment_id, recommended_carrier, chosen_carrier, override_reason,
+    notes, timestamp, user_id (if auth exists)
+
+  New endpoint: POST /api/feedback
+  Frontend: After accepting a recommendation, show a "Did you use this?"
+  confirmation. If "No", show the override capture form.
+
+  PART C: ANOMALY DETECTION
+  ─────────────────────────
+  Flag unusual shipments that deserve attention:
+    - Cost anomaly: actual cost is > 2 standard deviations above the mean
+      for this lane + weight bracket
+    - Volume anomaly: a division's shipment count spikes 50%+ vs. rolling
+      3-month average (may indicate order surge or data issue)
+    - Service level anomaly: expedite % for a division suddenly jumps
+      (someone's panic-shipping)
+    - DIM weight anomaly: billable weight consistently 3x+ actual weight
+      for a specific origin (wrong boxes being used)
+
+  New endpoint: GET /api/analytics/anomalies
+  Returns list of active anomalies with severity (info/warning/critical),
+  description, and suggested action.
+
+  PART D: MODEL PERFORMANCE DASHBOARD
+  ────────────────────────────────────
+  A section in the Analytics tab for supply chain managers showing:
+    - ML model accuracy over time (rolling 30-day accuracy)
+    - Feature importance chart (bar chart — which features drive decisions)
+    - Rule vs. ML agreement rate over time
+    - When they disagree, which was right more often
+    - Cost prediction accuracy (predicted vs. actual, scatter plot)
+    - Model version history with metrics
+
+
+████████████████████████████████████████████████████████████████████████████████
+  WORKSTREAM 6: SHIPMENT CONSOLIDATION ENGINE
+  Priority: MEDIUM — significant cost savings for multi-shipment scenarios
+  Estimated effort: 2-3 days
+  Dependencies: Workstream 2 (need real shipment data patterns)
+  Files affected: NEW consolidation module, main.py, index.html
+████████████████████████████████████████████████████████████████████████████████
+
+WHAT WE'RE BUILDING:
+  A module that identifies shipments going to the same destination (or
+  nearby destinations) on the same day and recommends combining them into
+  fewer, larger shipments to hit better rate brackets.
+
+WHY THIS MATTERS:
+  Carrier pricing is non-linear. Two 15-lb shipments cost more than one
+  30-lb shipment to the same destination. At BW's scale with 5 divisions,
+  it's very likely that multiple divisions ship to the same region on the
+  same day without knowing about each other. This is a direct consequence
+  of the fragmentation problem.
+
+  Example:
+    BW Packaging ships 12 lbs to Dallas on Monday: $18.50
+    BW Forsyth ships 8 lbs to Dallas on Monday: $15.20
+    Combined shipment (20 lbs to Dallas): $22.00
+    Savings: $11.70 (35%)
+
+  At the LTL level, consolidation is even more powerful:
+    Three 60-lb parcel shipments to the same region: ~$50 each = $150
+    One 180-lb LTL shipment: ~$95
+    Savings: $55 (37%)
+
+STEP-BY-STEP IMPLEMENTATION:
+
+  STEP 6.1 — Build Consolidation Finder
+  ───────────────────────────────────────
+  File: NEW — backend/consolidation.py
+
+  Input: List of pending shipments (for the day or week)
+  Logic:
+    1. Group by destination region (same zone or adjacent zones)
+    2. Within each group, identify pairs/sets where:
+       - Combined weight < LTL threshold (150 lbs) → parcel consolidation
+       - Combined weight ≥ LTL threshold → LTL consolidation (bigger savings)
+    3. For each consolidation candidate, calculate:
+       - Current total cost (all individual shipments)
+       - Consolidated cost (one combined shipment)
+       - Net savings
+       - Feasibility check: are all items going to compatible addresses?
+         (within 50-mile radius? same building? same customer?)
+    4. Rank consolidation opportunities by savings amount
+
+  STEP 6.2 — Add Consolidation Endpoint and UI
+  ──────────────────────────────────────────────
+  New endpoint: GET /api/consolidation/opportunities
+  Returns ranked list of consolidation candidates with savings amounts.
+
+  Frontend: New "Consolidation" panel showing daily opportunities,
+  with "Consolidate" button that combines the shipments and re-runs
+  the recommendation engine on the combined shipment.
+
+
+████████████████████████████████████████████████████████████████████████████████
+  WORKSTREAM 7: ENHANCED FRONTEND & UX
+  Priority: MEDIUM — makes everything above usable
+  Estimated effort: 2-3 days
+  Dependencies: All other workstreams
+  Files affected: frontend/index.html (major expansion)
+████████████████████████████████████████████████████████████████████████████████
+
+WHAT WE'RE BUILDING:
+  The Phase 1 frontend was a single 51 KB HTML file with 3 tabs. Phase 2
+  adds significant new functionality that requires UI updates.
+
+NEW TABS / SECTIONS:
+
+  TAB 4: ML INSIGHTS (new)
+  ────────────────────────
+    - Model performance dashboard (accuracy, MAPE, feature importance)
+    - Rule vs. ML comparison chart
+    - Confidence distribution histogram
+    - A/B test results (if running)
+    - Retraining status and history
+
+  TAB 5: AUDIT (new)
+  ──────────────────
+    - Invoice upload area
+    - Discrepancy summary (total recoverable, by type)
+    - Discrepancy list with filters and actions
+    - Claim tracking
+
+  TAB 6: DATA MANAGEMENT (new, admin-only)
+  ────────────────────────────────────────
+    - CSV/Excel upload with preview
+    - Column mapping interface
+    - Validation report
+    - Import history
+    - Data quality metrics
+
+  EXISTING TAB ENHANCEMENTS:
+
+  Recommender tab:
+    - ZIP code fields (for live rates)
+    - ML Insights toggle (show/hide confidence, should-cost)
+    - "Book Shipment" button (when live rates are active)
+    - Feedback capture after recommendation
+    - "Live Rate" vs "Estimated Rate" badges
+
+  Analytics tab:
+    - Carrier performance scorecards
+    - Anomaly alerts section
+    - Consolidation opportunities panel
+    - Model accuracy trend chart
+
+  History tab:
+    - Invoice match status column (matched/unmatched/discrepancy)
+    - Export to CSV button
+    - Bulk actions (select multiple shipments for consolidation analysis)
+
+  GENERAL UX IMPROVEMENTS:
+    - Loading skeleton animations (instead of blank page while APIs load)
+    - Error toast notifications (instead of silent failures)
+    - Responsive design improvements for tablet use in warehouse
+    - Keyboard shortcuts for common actions
+    - Print-friendly view for recommendation results
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+4. NEW AGENTS BEING ADDED TO THE PIPELINE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Phase 1 has 9 agents in the recommendation pipeline + 4 analytics agents.
+Phase 2 adds the following new agents:
+
+────────────────────────────────────────────────────────────────────────────────
+NEW AGENT 10: ML CONFIDENCE AGENT                              [ML-AGENT]
+────────────────────────────────────────────────────────────────────────────────
+  File: ml_service.py
+  Position: After Agent 7 (Ranking), before Agent 8 (Box)
+  Input: Shipment features + rule engine's ranked list
+  Output: Confidence score, ML's top pick, agreement flag, should-cost
+  Purpose: Adds ML intelligence to every recommendation without
+           changing the rule engine's ranking
+
+────────────────────────────────────────────────────────────────────────────────
+NEW AGENT 11: ANOMALY DETECTION AGENT                          [ML-AGENT]
+────────────────────────────────────────────────────────────────────────────────
+  File: ml_service.py / anomaly_detector.py
+  Position: After Agent 10 (ML Confidence)
+  Input: Rule-calculated cost + ML predicted cost + historical lane stats
+  Output: Anomaly flag (cost spike, unusual weight, off-pattern carrier)
+  Purpose: Catches shipments that look wrong BEFORE they're booked
+
+────────────────────────────────────────────────────────────────────────────────
+NEW AGENT 12: LIVE RATE AGENT                                  [API-AGENT]
+────────────────────────────────────────────────────────────────────────────────
+  File: carrier_api.py
+  Position: Replaces/augments Agent 6 (Cost Calculation)
+  Input: Origin ZIP, dest ZIP, weight, dims, ship date
+  Output: Real-time rates from 100+ carriers via EasyPost/nShift
+  Purpose: Real market rates instead of static rate tables
+
+────────────────────────────────────────────────────────────────────────────────
+NEW AGENT 13: INVOICE AUDIT AGENT                              [DB-AGENT]
+────────────────────────────────────────────────────────────────────────────────
+  File: audit/discrepancy_engine.py
+  Position: Post-shipment (runs after delivery, when invoice arrives)
+  Input: Our quote record + carrier invoice line
+  Output: Discrepancy flags with dollar impact and recommended action
+  Purpose: Recover 2-5% of parcel spend through systematic audit
+
+────────────────────────────────────────────────────────────────────────────────
+NEW AGENT 14: CONSOLIDATION AGENT                              [RULE-BASED]
+────────────────────────────────────────────────────────────────────────────────
+  File: consolidation.py
+  Position: Pre-recommendation (runs on batch of pending shipments)
+  Input: List of today's pending shipments across all divisions
+  Output: Consolidation opportunities with savings estimates
+  Purpose: Combine shipments going to same region for better rates
+
+────────────────────────────────────────────────────────────────────────────────
+NEW AGENT 15: FEEDBACK LEARNING AGENT                          [ML-AGENT]
+────────────────────────────────────────────────────────────────────────────────
+  File: ml_tracker.py
+  Position: Post-recommendation (runs when clerk accepts or overrides)
+  Input: Recommendation record + clerk's actual choice + reason
+  Output: Training signal for model retraining
+  Purpose: Close the feedback loop — model learns from real decisions
+
+
+UPDATED PIPELINE DIAGRAM (Phase 2):
+
+  ┌───────────┐    ┌───────────┐    ┌───────────┐    ┌───────────┐
+  │ PACKAGING │───▶│ DIM WEIGHT│───▶│ ZONE &    │───▶│ FREIGHT   │
+  │ AGENT     │    │ AGENT     │    │ ROUTE AGT │    │ CLASS AGT │
+  │[RULE-BASED│    │[RULE-BASED│    │[RULE-BASED│    │[RULE-BASED│
+  └───────────┘    └───────────┘    └───────────┘    └───────────┘
+                                                          │
+       ┌──────────────────────────────────────────────────┘
+       ▼
+  ┌───────────┐    ┌───────────┐    ┌───────────┐    ┌───────────┐
+  │ CARRIER   │───▶│ COST CALC │───▶│ LIVE RATE │───▶│ RANKING & │
+  │ ELIGIBLTY │    │ AGENT     │    │ AGENT     │    │ RECOMMEND │
+  │[RULE-BASED│    │[ML-READY] │    │[API-AGENT]│    │[ML-READY] │
+  │           │    │           │    │   (NEW)   │    │           │
+  └───────────┘    └───────────┘    └───────────┘    └───────────┘
+                                                          │
+       ┌──────────────────────────────────────────────────┤
+       ▼                                                  ▼
+  ┌───────────┐    ┌───────────┐    ┌───────────┐    ┌───────────┐
+  │ ML        │───▶│ ANOMALY   │───▶│ BOX       │───▶│ LANE      │
+  │ CONFIDENCE│    │ DETECTION │    │ OPTIMIZTN │    │ CONTEXT   │
+  │ AGENT     │    │ AGENT     │    │ AGENT     │    │ AGENT     │
+  │[ML-AGENT] │    │[ML-AGENT] │    │[RULE-BASED│    │[DB-AGENT] │
+  │   (NEW)   │    │   (NEW)   │    │           │    │           │
+  └───────────┘    └───────────┘    └───────────┘    └───────────┘
+                                                          │
+                                                          ▼
+                                                    ┌───────────┐
+                                                    │ RESPONSE  │
+                                                    │ ASSEMBLER │
+                                                    └─────┬─────┘
+                                                          │
+                         ┌────────────────────────────────┤
+                         ▼                                ▼
+                   ┌───────────┐                    ┌───────────┐
+                   │ FEEDBACK  │                    │ FRONTEND  │
+                   │ LEARNING  │                    │ (browser) │
+                   │ AGENT     │                    └───────────┘
+                   │[ML-AGENT] │
+                   │   (NEW)   │
+                   └───────────┘
+
+  POST-SHIPMENT AGENTS (run after delivery):
+
+  ┌───────────┐    ┌───────────┐
+  │ INVOICE   │───▶│ CLAIM     │
+  │ AUDIT AGT │    │ GENERATOR │
+  │[DB-AGENT] │    │[RULE-BASED│
+  │   (NEW)   │    │   (NEW)   │
+  └───────────┘    └───────────┘
+
+  PRE-RECOMMENDATION AGENTS (run daily on batch):
+
+  ┌───────────┐
+  │ CONSOLID- │
+  │ ATION AGT │
+  │[RULE-BASED│
+  │   (NEW)   │
+  └───────────┘
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+5. ARCHITECTURE CHANGES — PHASE 1 vs PHASE 2
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  PHASE 1 ARCHITECTURE:
+    Frontend (HTML) → FastAPI → Rule Engine → SQLite
+    (One direction. Static data. No external calls.)
+
+  PHASE 2 ARCHITECTURE:
+    Frontend (HTML)
+        │
+        ▼
+    FastAPI
+        │
+        ├──→ Rule Engine (unchanged, still primary)
+        │       │
+        │       └──→ SQLite (fallback rates + all data)
+        │
+        ├──→ ML Service (new — confidence, should-cost, anomaly)
+        │       │
+        │       └──→ XGBoost Models (pkl files, loaded at startup)
+        │
+        ├──→ Carrier API (new — live rates)
+        │       │
+        │       └──→ EasyPost / nShift (external API)
+        │
+        ├──→ Audit Engine (new — invoice comparison)
+        │       │
+        │       └──→ Invoice data (imported from carrier EDI/CSV)
+        │
+        ├──→ Data Ingestion (new — real BW data import)
+        │       │
+        │       └──→ CSV/Excel files (from Infor XA / SyteLine)
+        │
+        └──→ Consolidation Engine (new — batch optimization)
+
+  KEY DIFFERENCES:
+    - Phase 1: Closed system. No external dependencies.
+    - Phase 2: Open system. External APIs, real data, ML models.
+    - Phase 1: Read-only (user gets recommendations, that's it)
+    - Phase 2: Read-write (user can book shipments, file claims,
+      import data, provide feedback)
+    - Phase 1: Single user (no auth needed)
+    - Phase 2: Multi-role (clerk sees recommendations, manager sees
+      analytics + ML + audit)
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+6. FILE-BY-FILE IMPLEMENTATION GUIDE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  FILES TO MODIFY:
+  ────────────────
+  recommender.py        Add Step 7b (ML enhancement), modify Agent 6 to
+                        try live rates first, add consolidation check
+  main.py               Add ~10 new API endpoints (audit, ML, feedback,
+                        consolidation, data import, booking)
+  train_models.py       Add --retrain flag, model versioning, comparison,
+                        training log
+  database.py           Add 5 new tables (ml_predictions, invoice_lines,
+                        recommendation_feedback, carrier_performance,
+                        consolidation_log)
+  constants.py          Add ZIP code mappings for representative ZIPs per
+                        state, add new carrier service codes for EasyPost
+  index.html            Add 3 new tabs (ML Insights, Audit, Data Mgmt),
+                        enhance existing tabs, add feedback capture UI
+  run.py                Add flags for --train-models, --import-data
+
+  NEW FILES TO CREATE:
+  ────────────────────
+  backend/ml_service.py                 ML inference service (model loading,
+                                        predict_carrier, predict_cost,
+                                        confidence scoring)
+  backend/ml_tracker.py                 ML prediction logging and A/B tracking
+  backend/carrier_api.py                Carrier API abstraction layer
+  backend/carrier_api_easypost.py       EasyPost-specific adapter
+  backend/consolidation.py              Shipment consolidation engine
+  backend/data_ingestion/__init__.py
+  backend/data_ingestion/schema.py      Canonical input schema definition
+  backend/data_ingestion/normalizers.py Carrier name, state, date normalizers
+  backend/data_ingestion/importer.py    CSV/Excel import pipeline
+  backend/data_ingestion/cli.py         Command-line import interface
+  backend/audit/__init__.py
+  backend/audit/invoice_schema.py       Invoice import schema
+  backend/audit/invoice_importer.py     Invoice parsing and matching
+  backend/audit/discrepancy_engine.py   Discrepancy detection rules
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7. NEW API ENDPOINTS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Phase 1 has 11 endpoints. Phase 2 adds approximately 12 more:
+
+  ML & MODEL MANAGEMENT:
+    GET  /api/ml/performance             Model accuracy, A/B results
+    GET  /api/ml/feature-importance      Top features driving decisions
+    POST /api/ml/retrain                 Trigger model retraining
+
+  FEEDBACK:
+    POST /api/feedback                   Submit override feedback
+    GET  /api/feedback/summary           Override patterns and reasons
+
+  AUDIT:
+    POST /api/audit/import-invoice       Upload carrier invoice
+    GET  /api/audit/summary              Total recoverable by type
+    GET  /api/audit/discrepancies        Paginated flagged shipments
+    POST /api/audit/file-claim           Mark discrepancy as claimed
+
+  DATA INGESTION:
+    POST /api/data/import                Upload CSV/Excel shipment data
+    GET  /api/data/import-history        Past imports with row counts
+    GET  /api/data/quality               Data quality metrics
+
+  BOOKING & LIVE RATES:
+    POST /api/book                       Book a shipment (generate label)
+
+  CONSOLIDATION:
+    GET  /api/consolidation/opportunities  Today's consolidation candidates
+
+  ANALYTICS ENHANCEMENTS:
+    GET  /api/analytics/carrier-performance  On-time %, transit accuracy
+    GET  /api/analytics/anomalies            Active anomaly alerts
+
+  TOTAL AFTER PHASE 2: ~23 endpoints
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+8. DATABASE SCHEMA CHANGES
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Phase 1 has 6 tables. Phase 2 adds 5 more:
+
+  NEW TABLE: ml_predictions
+  ─────────────────────────
+    id                  INTEGER PRIMARY KEY
+    shipment_request_id TEXT       (links to the recommendation request)
+    timestamp           DATETIME
+    rule_top_carrier    TEXT       (rule engine's #1 pick)
+    ml_top_carrier      TEXT       (ML model's #1 pick)
+    ml_confidence       REAL       (probability of ML's top pick)
+    rule_ml_agree       BOOLEAN    (did they agree?)
+    rule_cost           REAL       (rule engine's calculated cost)
+    ml_predicted_cost   REAL       (ML's predicted cost)
+    actual_cost         REAL       (filled in later, if booking happens)
+    model_version       TEXT       (which model version was used)
+
+  NEW TABLE: invoice_lines
+  ────────────────────────
+    id                  INTEGER PRIMARY KEY
+    tracking_number     TEXT       (links to shipments table)
+    invoice_date        DATE
+    carrier             TEXT
+    billed_weight_lb    REAL
+    billed_dim_weight   REAL
+    billed_zone         INTEGER
+    base_charge         REAL
+    fuel_surcharge      REAL
+    total_billed        REAL
+    delivery_date       DATE
+    guaranteed_date     DATE
+    shipment_id         INTEGER    (FK to shipments, matched by tracking #)
+    discrepancy_type    TEXT       (NULL if no discrepancy)
+    discrepancy_amount  REAL       (NULL if no discrepancy)
+    claim_status        TEXT       (NULL/filed/pending/refunded/denied)
+    claim_filed_date    DATE
+
+  NEW TABLE: recommendation_feedback
+  ───────────────────────────────────
+    id                  INTEGER PRIMARY KEY
+    timestamp           DATETIME
+    shipment_request_id TEXT       (links to the original recommendation)
+    recommended_carrier TEXT       (what the system recommended)
+    recommended_cost    REAL
+    chosen_carrier      TEXT       (what the clerk actually picked)
+    chosen_cost         REAL
+    override_reason     TEXT       (dropdown value)
+    notes               TEXT       (free text)
+    user_id             TEXT       (if auth exists)
+
+  NEW TABLE: carrier_performance
+  ──────────────────────────────
+    id                  INTEGER PRIMARY KEY
+    carrier_code        TEXT
+    zone                INTEGER
+    period              TEXT       (e.g., "2026-03")
+    total_shipments     INTEGER
+    on_time_count       INTEGER
+    late_count          INTEGER
+    avg_transit_days    REAL
+    published_transit   INTEGER
+    damage_count        INTEGER
+    last_updated        DATETIME
+
+  NEW TABLE: consolidation_log
+  ────────────────────────────
+    id                  INTEGER PRIMARY KEY
+    date                DATE
+    shipment_ids        TEXT       (comma-separated list of combined shipments)
+    individual_cost     REAL       (sum of individual shipment costs)
+    consolidated_cost   REAL       (cost of combined shipment)
+    savings             REAL       (individual - consolidated)
+    status              TEXT       (suggested/accepted/rejected)
+    created_at          DATETIME
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+9. TESTING STRATEGY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  UNIT TESTS (per module):
+    ml_service.py        Test predict_carrier, predict_cost, graceful
+                         fallback when models don't exist
+    carrier_api.py       Test with mocked EasyPost responses, test
+                         fallback to SQLite, test caching
+    normalizers.py       Test carrier name normalization (edge cases:
+                         "UPS", "ups", "U.P.S.", "United Parcel")
+    importer.py          Test CSV/Excel parsing, column detection,
+                         validation, deduplication
+    discrepancy_engine   Test each discrepancy type with known inputs
+    consolidation.py     Test grouping logic, savings calculation
+
+  INTEGRATION TESTS:
+    Full recommendation flow with ML enabled
+    Import pipeline: CSV → clean data → retrain model → verify accuracy
+    Audit pipeline: import invoice → match → detect discrepancy → flag
+    Consolidation: generate candidates → verify savings calculation
+
+  REGRESSION TESTS:
+    Phase 1 behavior must not change when ML models are absent
+    All 11 existing endpoints must return same results
+    Synthetic data must still generate correctly
+    Currency toggle must still work
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+10. RISK AND DEPENDENCY MAP
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  RISK 1: NO REAL BW DATA
+  If BW doesn't share data, we can't do Workstream 2. But we CAN still:
+    - Wire ML models (WS1) — works on synthetic data
+    - Build audit module (WS4) — ready for when invoices arrive
+    - Build the UI (WS7)
+    - Demonstrate consolidation on synthetic data (WS6)
+  Mitigation: Build the pipeline and demonstrate with synthetic data +
+  anonymized sample data. The pipeline will work when real data arrives.
+
+  RISK 2: EASYPOST API ACCESS
+  If we can't get an EasyPost API key, Workstream 3 is blocked.
+  Mitigation: Build the abstraction layer (carrier_api.py) anyway, with
+  a mock adapter that returns slightly randomized versions of our SQLite
+  rates. This proves the architecture works. Swap in real adapter when
+  API key is available. EasyPost offers a free test mode with 100 requests/month.
+
+  RISK 3: ML MODEL ACCURACY ON REAL DATA
+  Synthetic data gives ~94% accuracy. Real data may be noisier.
+  Mitigation: The rule engine is always primary. ML is additive. Even
+  if ML accuracy drops to 70% on real data, the system still works
+  perfectly — it just shows less confident ML insights.
+
+  RISK 4: FRONTEND COMPLEXITY
+  Adding 3 new tabs and many new features to a single HTML file may
+  become unmanageable past ~100 KB.
+  Mitigation: Consider splitting into multiple HTML files or adding a
+  minimal build step (e.g., Vite with vanilla JS). But only if the single
+  file becomes genuinely painful. Don't over-engineer prematurely.
+
+  DEPENDENCY CHAIN:
+    WS1 (ML Integration) ← no blockers, can start immediately
+    WS2 (Data Ingestion) ← needs BW data samples, or build with synthetic
+    WS3 (Live Rates)     ← needs EasyPost API key
+    WS4 (Invoice Audit)  ← needs carrier invoice samples
+    WS5 (Analytics)      ← depends on WS1 + WS2
+    WS6 (Consolidation)  ← depends on WS2 (needs real shipment patterns)
+    WS7 (Frontend)       ← depends on all other workstreams for data
+
+  RECOMMENDED BUILD ORDER:
+    1. WS1 (ML Integration) — no dependencies, highest impact
+    2. WS7 (Frontend for ML) — make WS1 visible immediately
+    3. WS2 (Data Ingestion) — in parallel if data is available
+    4. WS5 (Advanced Analytics) — builds on WS1
+    5. WS3 (Live Rates) — when API key is available
+    6. WS6 (Consolidation) — when enough data exists
+    7. WS4 (Invoice Audit) — when carrier invoices are available
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+11. SUCCESS METRICS — HOW WE KNOW PHASE 2 IS DONE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  WORKSTREAM 1 COMPLETE WHEN:
+    □ Every /api/recommend response includes ml_insight field
+    □ ML confidence scores appear on frontend when toggle is on
+    □ Model performance endpoint returns real accuracy metrics
+    □ Feature importance chart renders on frontend
+    □ Model retraining works via CLI command
+
+  WORKSTREAM 2 COMPLETE WHEN:
+    □ Can import a CSV file with 10,000+ rows and get clean data in DB
+    □ Carrier name normalization handles 50+ common variations
+    □ Import report shows row counts, skipped rows, and reasons
+    □ Incremental import works (re-run doesn't create duplicates)
+    □ ML models can be retrained on imported data
+
+  WORKSTREAM 3 COMPLETE WHEN:
+    □ /api/recommend returns live rates when API key is configured
+    □ Falls back to SQLite gracefully when API is down
+    □ Rate caching reduces API calls by 80%+
+    □ Frontend shows "Live Rate" badge
+    □ POST /api/book generates a tracking number and label URL
+
+  WORKSTREAM 4 COMPLETE WHEN:
+    □ Can import carrier invoice CSV and match to shipments
+    □ Discrepancy engine detects all 6 discrepancy types
+    □ Audit dashboard shows total recoverable amount
+    □ Claim filing workflow works end-to-end
+
+  WORKSTREAM 5 COMPLETE WHEN:
+    □ Carrier performance scorecards show on-time % by lane
+    □ Feedback capture UI works (override reason + notes saved)
+    □ Anomaly detection flags at least 3 anomaly types
+    □ ML performance dashboard shows accuracy trend over time
+
+  WORKSTREAM 6 COMPLETE WHEN:
+    □ Consolidation engine identifies opportunities across divisions
+    □ Savings calculation is accurate (verified against manual calc)
+    □ Consolidation opportunities appear on frontend
+
+  WORKSTREAM 7 COMPLETE WHEN:
+    □ All 3 new tabs render correctly
+    □ All existing tabs have Phase 2 enhancements
+    □ Loading states and error handling work across all views
+    □ Currency toggle works for all new data points
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+12. WHAT PHASE 2 DOES NOT INCLUDE (PHASE 3+ SCOPE)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  These items are explicitly OUT OF SCOPE for Phase 2. They belong in
+  Phase 3 (Enterprise Integration) or Phase 4 (Advanced Optimization).
+
+  OUT OF SCOPE:
+    ✗ Infor XA / SyteLine direct API integration (Phase 3)
+      → Phase 2 imports data via CSV. Phase 3 connects directly to ERP.
+
+    ✗ EDI 204/990 for LTL carrier tender and acceptance (Phase 3)
+      → Requires EDI infrastructure that BW may not have set up.
+
+    ✗ SSO / LDAP authentication (Phase 3)
+      → Phase 2 runs internally. Phase 3 adds enterprise auth.
+
+    ✗ Role-based access control (Phase 3)
+      → Phase 2 has a single user role. Phase 3 adds clerk/manager/admin.
+
+    ✗ Multi-stop route optimization with OR-Tools VRP (Phase 4)
+      → Requires real delivery time windows and vehicle capacity data.
+
+    ✗ Predictive demand forecasting (Phase 4)
+      → Requires 2+ years of real data with seasonal patterns.
+
+    ✗ Real-time carrier capacity signals (Phase 4)
+      → Requires carrier API integrations that go beyond rate shopping.
+
+    ✗ Cloud deployment (Phase 3)
+      → Phase 2 still runs locally. Phase 3 containerizes and deploys.
+
+    ✗ Cross-division contract negotiation tool (Phase 4)
+      → Aggregates volume across divisions for enterprise rate negotiation.
+
+    ✗ Dangerous goods / hazmat compliance module (Phase 4)
+      → Requires HS code database, country-specific regulations.
+
+    ✗ Heavy equipment / oversized cargo routing (Phase 4)
+      → Completely different routing logic (permits, RoRo, etc.)
+
+    ✗ Mobile app for warehouse floor (Phase 4)
+      → Phase 2 is web-only, optimized for desktop/tablet.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+13. THE NARRATIVE — WHAT PHASE 2 MEANS FOR BW
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  If Phase 1 said: "Here's what you're leaving on the table."
+  Phase 2 says: "Here's how we start picking it up."
+
+  The POC proved the math. Phase 2 proves the operations:
+    - Real data from your ERPs flows into the system
+    - Real carrier rates from the market replace our estimates
+    - ML models learn YOUR specific patterns and preferences
+    - Invoice audit starts recovering real money (2-5% of spend)
+    - Shipping clerks provide feedback that makes the system smarter
+    - Consolidation finds savings you didn't know existed
+
+  The end state of Phase 2 is a system that a single BW division can
+  run in production — one pilot division using real data, real rates,
+  and real recommendations for every shipment. The savings are measured,
+  the model improves monthly, and the audit module pays for itself.
+
+  Phase 3 takes that proven single-division system and extends it across
+  all 145+ BW entities with enterprise integration, authentication, and
+  cloud infrastructure.
+
+
+================================================================================
+  END OF DOCUMENT
+  Built with Claude Code — AI Shipping Optimization for Barry-Wehmiller
+  Phase 2 plan created: March 30, 2026
+================================================================================

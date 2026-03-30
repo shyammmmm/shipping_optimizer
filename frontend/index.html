@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BW Shipping Optimizer</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" />
+  <style>
+    :root {
+      --bw-navy: #0d1b2e;
+      --bw-blue: #1a3a5c;
+      --bw-accent: #f0a500;
+      --bw-green: #1a7a4a;
+    }
+    body { background: #f4f6f9; font-family: 'Segoe UI', sans-serif; }
+
+    /* Header */
+    .app-header {
+      background: var(--bw-navy);
+      padding: 14px 28px;
+      display: flex; align-items: center; gap: 14px;
+    }
+    .app-header h1 { color: #fff; font-size: 1.25rem; font-weight: 700; margin: 0; }
+    .app-header .tagline { color: #8aaac8; font-size: 0.8rem; margin: 0; }
+    .app-logo {
+      width: 42px; height: 42px; flex-shrink: 0;
+    }
+    /* Currency toggle */
+    .currency-toggle {
+      margin-left: auto; display: flex; align-items: center; gap: 8px;
+    }
+    .currency-toggle .btn {
+      font-size: .78rem; padding: 4px 12px; font-weight: 600;
+    }
+    .btn-currency-active { background: var(--bw-accent) !important; color: var(--bw-navy) !important; border-color: var(--bw-accent) !important; }
+    .btn-currency-inactive { background: transparent; color: #aac4de; border-color: #3a5a80; }
+
+    /* Handling tier badge */
+    .tier-standard  { background:#e8f5e9; color:#2e7d32; }
+    .tier-fragile   { background:#fff3e0; color:#e65100; }
+    .tier-high_value { background:#fce4ec; color:#880e4f; }
+    .tier-heavy     { background:#e3f2fd; color:#1565c0; }
+    .packaging-card {
+      background:#fffde7; border:1px solid #ffe082; border-radius:10px; padding:14px 18px;
+    }
+
+    /* Nav tabs */
+    .nav-pills .nav-link { color: #555; border-radius: 6px; padding: 8px 20px; }
+    .nav-pills .nav-link.active { background: var(--bw-blue); color: #fff; }
+    .tab-content { margin-top: 20px; }
+
+    /* Cards */
+    .kpi-card {
+      background: #fff; border-radius: 12px; padding: 20px 24px;
+      border-left: 5px solid var(--bw-blue); box-shadow: 0 2px 8px rgba(0,0,0,.06);
+    }
+    .kpi-card .kpi-val { font-size: 1.9rem; font-weight: 800; color: var(--bw-navy); }
+    .kpi-card .kpi-label { font-size: 0.78rem; color: #888; text-transform: uppercase; letter-spacing: .5px; }
+    .kpi-card.accent { border-left-color: var(--bw-accent); }
+    .kpi-card.green  { border-left-color: var(--bw-green); }
+
+    /* Recommendation cards */
+    .rec-card {
+      background: #fff; border-radius: 12px; padding: 18px 22px;
+      border: 2px solid #e8ecf0; box-shadow: 0 2px 8px rgba(0,0,0,.04);
+      transition: border-color .2s;
+    }
+    .rec-card.best { border-color: var(--bw-green); }
+    .rec-card .carrier-logo {
+      width: 40px; height: 40px; border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 0.65rem; color: #fff; text-align: center;
+    }
+    .carrier-UPS      { background: #351c75; }
+    .carrier-FedEx    { background: #e65100; }
+    .carrier-DHL      { background: #d4a600; color: #111 !important; }
+    .carrier-OldDom   { background: #1565c0; }
+    .carrier-XPO      { background: #006064; }
+
+    .cost-big { font-size: 1.5rem; font-weight: 800; color: var(--bw-navy); }
+    .badge-best     { background: #d4edda; color: #155724; font-size: .72rem; padding: 3px 9px; border-radius: 20px; }
+    .badge-fastest  { background: #cce5ff; color: #004085; font-size: .72rem; padding: 3px 9px; border-radius: 20px; }
+    .badge-eco      { background: #d1f5d3; color: #1a5c1e; font-size: .72rem; padding: 3px 9px; border-radius: 20px; }
+
+    /* Hub path visualization */
+    .hub-node { display:inline-flex; flex-direction:column; align-items:center; text-align:center;
+                background:#f0f4f8; border:1px solid #c8d8e8; border-radius:6px;
+                padding:3px 8px; line-height:1.2; min-width:52px; font-weight:600; }
+    .hub-node.origin { background:#fff3cd; border-color:#ffc107; }
+    .hub-node.dest   { background:#d1ecf1; border-color:#17a2b8; }
+    .hub-node small  { font-weight:400; color:#6c757d; font-size:.65rem; }
+
+    /* Savings banner */
+    .savings-banner {
+      background: linear-gradient(135deg, #1a7a4a, #23a85e);
+      border-radius: 12px; padding: 18px 22px; color: #fff;
+    }
+    .savings-banner .savings-amt { font-size: 2rem; font-weight: 900; }
+
+    /* Table */
+    .table-suboptimal { background: #fff9e6; }
+    .shipment-table th { font-size: .78rem; text-transform: uppercase; color: #777; }
+    .shipment-table td { font-size: .85rem; vertical-align: middle; }
+
+    /* Forms */
+    .section-card {
+      background: #fff; border-radius: 12px; padding: 24px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.06);
+    }
+    label { font-size: .83rem; font-weight: 600; color: #444; }
+    .spinner-border { width: 1.5rem; height: 1.5rem; }
+
+    /* Charts */
+    .chart-card {
+      background: #fff; border-radius: 12px; padding: 20px 24px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.06);
+    }
+    .chart-title { font-size: .85rem; font-weight: 700; color: #444;
+                   text-transform: uppercase; letter-spacing: .5px; margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+
+<!-- ═══ Header ═══════════════════════════════════════════════════════════════ -->
+<header class="app-header">
+  <!-- Logo: stylised shipping node / route icon -->
+  <svg class="app-logo" viewBox="0 0 42 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect width="42" height="42" rx="10" fill="#f0a500"/>
+    <!-- truck body -->
+    <rect x="5" y="17" width="20" height="13" rx="2" fill="#0d1b2e"/>
+    <!-- truck cab -->
+    <path d="M25 22 L25 30 L37 30 L37 24 L32 17 L25 17 Z" fill="#0d1b2e"/>
+    <!-- windshield -->
+    <path d="M26.5 18.5 L26.5 22.5 L35.5 22.5 L31.5 18.5 Z" fill="#f0a500" opacity="0.7"/>
+    <!-- wheels -->
+    <circle cx="11" cy="31" r="3.2" fill="#1a3a5c" stroke="#f0a500" stroke-width="1.2"/>
+    <circle cx="31" cy="31" r="3.2" fill="#1a3a5c" stroke="#f0a500" stroke-width="1.2"/>
+    <!-- speed lines -->
+    <line x1="5" y1="13" x2="16" y2="13" stroke="#f0a500" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="5" y1="10" x2="13" y2="10" stroke="#f0a500" stroke-width="1.4" stroke-linecap="round" opacity="0.6"/>
+  </svg>
+  <div>
+    <h1>Shipping Optimizer</h1>
+    <p class="tagline">AI-Powered Carrier & Cost Recommendation Engine</p>
+  </div>
+  <div class="currency-toggle">
+    <span style="color:#8aaac8;font-size:.78rem">Currency:</span>
+    <button class="btn btn-currency-active" id="btn-usd" onclick="setCurrency('USD')">$ USD</button>
+    <button class="btn btn-currency-inactive" id="btn-inr" onclick="setCurrency('INR')">₹ INR</button>
+    <span id="rate-label" style="color:#5a7a9a;font-size:.72rem"></span>
+  </div>
+</header>
+
+<!-- ═══ Main ═════════════════════════════════════════════════════════════════ -->
+<div class="container-fluid px-4 py-3">
+
+  <!-- Nav -->
+  <ul class="nav nav-pills mb-1" id="mainNav">
+    <li class="nav-item">
+      <button class="nav-link active" onclick="showTab('recommend')">
+        <i class="bi bi-truck me-1"></i>Get Recommendation
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" onclick="showTab('analytics')">
+        <i class="bi bi-bar-chart me-1"></i>Analytics Dashboard
+      </button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" onclick="showTab('history')">
+        <i class="bi bi-clock-history me-1"></i>Shipment History
+      </button>
+    </li>
+  </ul>
+
+  <!-- ─── TAB: Recommend ──────────────────────────────────────────────────── -->
+  <div id="tab-recommend" class="tab-pane">
+    <div class="row g-3">
+
+      <!-- Form panel -->
+      <div class="col-lg-4">
+        <div class="section-card">
+          <h6 class="fw-bold mb-3" style="color:var(--bw-navy)">
+            <i class="bi bi-box-seam me-2"></i>Shipment Details
+          </h6>
+
+          <div class="mb-3">
+            <label>Division (Origin)</label>
+            <select class="form-select form-select-sm" id="inp-division" onchange="onDivisionChange()">
+              <option value="">Select division…</option>
+            </select>
+          </div>
+
+          <div class="mb-3">
+            <label>Origin State</label>
+            <input class="form-control form-control-sm" id="inp-origin" placeholder="e.g. WI" maxlength="2" />
+          </div>
+
+          <!-- Destination type toggle -->
+          <div class="mb-2">
+            <label>Destination Type</label><br/>
+            <div class="btn-group btn-group-sm w-100">
+              <button class="btn btn-outline-secondary active" id="btn-domestic" onclick="setDestType('domestic')">
+                <i class="bi bi-geo-alt me-1"></i>US Domestic
+              </button>
+              <button class="btn btn-outline-secondary" id="btn-international" onclick="setDestType('international')">
+                <i class="bi bi-globe me-1"></i>International
+              </button>
+            </div>
+          </div>
+
+          <div class="mb-3" id="dest-domestic">
+            <label>Destination State</label>
+            <input class="form-control form-control-sm" id="inp-dest-state" placeholder="e.g. CA" maxlength="2" />
+          </div>
+
+          <div class="mb-3 d-none" id="dest-international">
+            <label>Destination Country</label>
+            <select class="form-select form-select-sm" id="inp-dest-country">
+              <option value="DE">Germany</option>
+              <option value="GB">United Kingdom</option>
+              <option value="CA">Canada</option>
+              <option value="NL">Netherlands</option>
+              <option value="BR">Brazil</option>
+              <option value="IN">India</option>
+              <option value="CN">China</option>
+              <option value="AU">Australia</option>
+              <option value="SG">Singapore</option>
+            </select>
+          </div>
+
+          <div class="mb-3">
+            <label>Weight (lbs)</label>
+            <input class="form-control form-control-sm" type="number" id="inp-weight" min="0.1" step="0.1" placeholder="15.5" />
+          </div>
+
+          <div class="mb-3">
+            <label>Dimensions (inches)  <span class="text-muted fw-normal">L × W × H</span></label>
+            <div class="row g-1">
+              <div class="col-4"><input class="form-control form-control-sm" type="number" id="inp-length" min="1" step="0.5" placeholder="L" /></div>
+              <div class="col-4"><input class="form-control form-control-sm" type="number" id="inp-width"  min="1" step="0.5" placeholder="W" /></div>
+              <div class="col-4"><input class="form-control form-control-sm" type="number" id="inp-height" min="1" step="0.5" placeholder="H" /></div>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label>Required Delivery (business days)</label>
+            <select class="form-select form-select-sm" id="inp-deadline">
+              <option value="1">Next Day (1 day)</option>
+              <option value="2">2 Days</option>
+              <option value="3" selected>3 Days</option>
+              <option value="5">Ground (5 days)</option>
+              <option value="8">Economy (8 days)</option>
+              <option value="14">No Rush (14 days)</option>
+              <option value="21">Ocean Flexible (21 days)</option>
+              <option value="35">Ocean Economy (35 days)</option>
+            </select>
+          </div>
+
+          <div class="mb-4">
+            <label>Product Category</label>
+            <select class="form-select form-select-sm" id="inp-category" onchange="onCategoryChange()">
+              <option value="standard_parts">⚙️ Standard Mechanical Parts</option>
+              <option value="electronics">🔌 Electronics / PCBs / Controllers</option>
+              <option value="sensors">📡 Sensors &amp; Precision Instruments</option>
+              <option value="control_panels">🖥️ Control Panels / HMI Displays</option>
+              <option value="glass_optical">🔬 Glass / Optical Components</option>
+              <option value="hydraulic">🔧 Hydraulic / Pneumatic Components</option>
+              <option value="sub_assemblies">🏭 Mechanical Sub-Assemblies</option>
+              <option value="field_service_kit">🧰 Field Service / Spare Parts Kit</option>
+            </select>
+            <div id="category-badge" class="mt-1"></div>
+          </div>
+
+          <button class="btn btn-primary w-100" onclick="getRecommendation()" id="btn-recommend">
+            <i class="bi bi-lightning-charge me-1"></i>Get Recommendation
+          </button>
+          <div id="rec-error" class="alert alert-danger mt-3 d-none"></div>
+        </div>
+      </div>
+
+      <!-- Results panel -->
+      <div class="col-lg-8">
+        <div id="rec-loading" class="d-none text-center py-5">
+          <div class="spinner-border text-primary"></div>
+          <p class="mt-2 text-muted">Finding best rates…</p>
+        </div>
+
+        <div id="rec-placeholder" class="section-card text-center py-5 text-muted">
+          <i class="bi bi-truck fs-1 d-block mb-2" style="color:#ccd;"></i>
+          Fill in shipment details and click <strong>Get Recommendation</strong>
+          to see carrier options ranked by cost.
+        </div>
+
+        <div id="rec-results" class="d-none">
+          <!-- Shipment summary -->
+          <div class="section-card mb-3" id="rec-summary"></div>
+
+          <!-- Savings banner -->
+          <div id="rec-savings-banner" class="d-none mb-3"></div>
+
+          <!-- Recommendations -->
+          <div id="rec-cards"></div>
+
+          <!-- Box recommendation -->
+          <div class="section-card mt-3" id="rec-box"></div>
+        </div>
+      </div>
+    </div>
+  </div><!-- /tab-recommend -->
+
+  <!-- ─── TAB: Analytics ──────────────────────────────────────────────────── -->
+  <div id="tab-analytics" class="tab-pane d-none">
+
+    <!-- KPI row -->
+    <div class="row g-3 mb-3" id="kpi-row">
+      <div class="col text-center text-muted py-4">
+        <div class="spinner-border text-primary"></div>
+        <p>Loading analytics…</p>
+      </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="row g-3 mb-3">
+      <div class="col-md-5">
+        <div class="chart-card">
+          <div class="chart-title"><i class="bi bi-pie-chart me-1"></i>Spend by Carrier</div>
+          <canvas id="chart-carrier" height="200"></canvas>
+        </div>
+      </div>
+      <div class="col-md-7">
+        <div class="chart-card">
+          <div class="chart-title"><i class="bi bi-graph-up me-1"></i>Monthly Spend Trend</div>
+          <canvas id="chart-monthly" height="200"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- By-division table -->
+    <div class="section-card">
+      <div class="chart-title mb-3"><i class="bi bi-building me-1"></i>Performance by Division</div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle" id="div-table">
+          <thead class="table-light">
+            <tr>
+              <th>Division</th>
+              <th class="text-end">Shipments</th>
+              <th class="text-end">Total Spend</th>
+              <th class="text-end">Avg Cost</th>
+              <th class="text-end">Savings Opp.</th>
+              <th class="text-end">Savings %</th>
+              <th class="text-end">% Optimal</th>
+              <th>Top Carrier</th>
+            </tr>
+          </thead>
+          <tbody id="div-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div><!-- /tab-analytics -->
+
+  <!-- ─── TAB: History ────────────────────────────────────────────────────── -->
+  <div id="tab-history" class="tab-pane d-none">
+    <div class="section-card mb-3">
+      <div class="row g-2 align-items-end">
+        <div class="col-md-2">
+          <label>Division</label>
+          <select class="form-select form-select-sm" id="filter-division">
+            <option value="">All Divisions</option>
+            <option>BW Packaging</option>
+            <option>BW Converting</option>
+            <option>BW Papersystems</option>
+            <option>BW Design Group</option>
+            <option>BW Forsyth</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label>Carrier</label>
+          <select class="form-select form-select-sm" id="filter-carrier">
+            <option value="">All Carriers</option>
+            <option value="UPS_GROUND">UPS Ground</option>
+            <option value="UPS_2DAY">UPS 2Day</option>
+            <option value="UPS_OVERNIGHT">UPS Overnight</option>
+            <option value="FEDEX_GROUND">FedEx Ground</option>
+            <option value="FEDEX_2DAY">FedEx 2Day</option>
+            <option value="FEDEX_OVERNIGHT">FedEx Overnight</option>
+            <option value="DHL_EXPRESS">DHL Express</option>
+            <option value="DHL_ECONOMY">DHL Economy</option>
+            <option value="ODFL_LTL">Old Dominion LTL</option>
+            <option value="XPO_LTL">XPO LTL</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label>From</label>
+          <input type="date" class="form-control form-control-sm" id="filter-from" />
+        </div>
+        <div class="col-md-2">
+          <label>To</label>
+          <input type="date" class="form-control form-control-sm" id="filter-to" />
+        </div>
+        <div class="col-md-2 d-flex align-items-center gap-2 pt-3">
+          <input type="checkbox" class="form-check-input" id="filter-suboptimal" />
+          <label class="form-check-label mb-0">Savings only</label>
+        </div>
+        <div class="col-md-2">
+          <button class="btn btn-primary btn-sm w-100" onclick="loadHistory(1)">
+            <i class="bi bi-search me-1"></i>Filter
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <span id="history-total-label" class="text-muted small"></span>
+        <div class="btn-group btn-group-sm">
+          <button class="btn btn-outline-secondary" onclick="historyPage(-1)" id="btn-prev">
+            <i class="bi bi-chevron-left"></i>
+          </button>
+          <button class="btn btn-outline-secondary" id="btn-page-info" disabled></button>
+          <button class="btn btn-outline-secondary" onclick="historyPage(1)" id="btn-next">
+            <i class="bi bi-chevron-right"></i>
+          </button>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover shipment-table">
+          <thead class="table-light">
+            <tr>
+              <th>Date</th><th>Division</th><th>Route</th>
+              <th class="text-end">Weight</th><th class="text-end">Billed Wt</th>
+              <th>Carrier Used</th><th class="text-end">Cost</th>
+              <th>Optimal</th><th class="text-end">Optimal Cost</th>
+              <th class="text-end">Savings</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody"></tbody>
+        </table>
+      </div>
+      <div id="history-loading" class="text-center py-4 d-none">
+        <div class="spinner-border spinner-border-sm text-primary"></div>
+      </div>
+    </div>
+  </div><!-- /tab-history -->
+
+</div><!-- /container -->
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+const API = 'http://localhost:8000';
+let destType = 'domestic';
+let histCurrentPage = 1;
+let histTotalPages = 1;
+let COUNTRY_NAMES = {};   // populated from /api/meta on startup
+
+async function initApp() {
+  try {
+    const meta = await fetch(`${API}/api/meta`).then(r => r.json());
+    COUNTRY_NAMES = meta.country_names || {};
+    // Populate division dropdown dynamically
+    const divSel = document.getElementById('inp-division');
+    divSel.innerHTML = '<option value="">Select division…</option>' +
+      meta.divisions.map(d =>
+        `<option value="${d.name}" data-state="${d.state}">${d.name} (${d.state})</option>`
+      ).join('');
+  } catch(e) {
+    console.warn('Could not load meta:', e);
+  }
+}
+initApp();
+
+// ── Currency ─────────────────────────────────────────────────────────────────
+const USD_TO_INR = 83.5;
+let currentCurrency = 'USD';
+
+function setCurrency(cur) {
+  currentCurrency = cur;
+  document.getElementById('btn-usd').className = 'btn ' + (cur === 'USD' ? 'btn-currency-active' : 'btn-currency-inactive');
+  document.getElementById('btn-inr').className = 'btn ' + (cur === 'INR' ? 'btn-currency-active' : 'btn-currency-inactive');
+  document.getElementById('rate-label').textContent = cur === 'INR' ? '(1 USD = ₹83.5)' : '';
+  // Re-render last recommendation if visible
+  if (!document.getElementById('rec-results').classList.contains('d-none') && lastRecData) {
+    renderRecommendation(lastRecData);
+  }
+  // Re-render analytics from cache (no re-fetch needed)
+  if (analyticsLoaded && analyticsCache) {
+    renderAnalytics(...analyticsCache);
+  }
+}
+
+function fmt(usd) {
+  if (currentCurrency === 'INR') {
+    const inr = usd * USD_TO_INR;
+    return '₹' + inr.toLocaleString('en-IN', {maximumFractionDigits: 0});
+  }
+  return '$' + usd.toFixed(2);
+}
+function fmtK(usd) {
+  if (currentCurrency === 'INR') {
+    const inr = usd * USD_TO_INR;
+    if (inr >= 1e7) return '₹' + (inr/1e7).toFixed(1) + ' Cr';
+    if (inr >= 1e5) return '₹' + (inr/1e5).toFixed(1) + ' L';
+    return '₹' + (inr/1000).toFixed(0) + 'K';
+  }
+  return '$' + (usd/1000).toFixed(0) + 'K';
+}
+
+let lastRecData = null;
+
+// ── Tab routing ──────────────────────────────────────────────────────────────
+function showTab(name) {
+  ['recommend','analytics','history'].forEach(t => {
+    document.getElementById('tab-'+t).classList.toggle('d-none', t !== name);
+  });
+  document.querySelectorAll('#mainNav .nav-link').forEach((el, i) => {
+    el.classList.toggle('active', ['recommend','analytics','history'][i] === name);
+  });
+  if (name === 'analytics') loadAnalytics();
+  if (name === 'history')   loadHistory(1);
+}
+
+// ── Form helpers ─────────────────────────────────────────────────────────────
+function onDivisionChange() {
+  const sel = document.getElementById('inp-division');
+  const opt = sel.options[sel.selectedIndex];
+  const state = opt.dataset.state || '';
+  document.getElementById('inp-origin').value = state;
+}
+
+const TIER_INFO = {
+  standard:   { cls: 'tier-standard',   label: 'Standard handling' },
+  fragile:    { cls: 'tier-fragile',    label: 'Fragile — protective packaging required' },
+  high_value: { cls: 'tier-high_value', label: 'High-value & fragile — extra protection + insurance recommended' },
+  heavy:      { cls: 'tier-heavy',      label: 'Heavy industrial — standard strapping' },
+};
+
+function onCategoryChange() {
+  const val = document.getElementById('inp-category').value;
+  const tierMap = {
+    standard_parts: 'standard', electronics: 'fragile', sensors: 'fragile',
+    control_panels: 'fragile', glass_optical: 'high_value',
+    hydraulic: 'heavy', sub_assemblies: 'heavy', field_service_kit: 'standard',
+  };
+  const tier = tierMap[val] || 'standard';
+  const info = TIER_INFO[tier];
+  document.getElementById('category-badge').innerHTML =
+    `<span class="badge ${info.cls} fw-normal">${info.label}</span>`;
+}
+
+function setDestType(type) {
+  destType = type;
+  document.getElementById('dest-domestic').classList.toggle('d-none', type !== 'domestic');
+  document.getElementById('dest-international').classList.toggle('d-none', type !== 'international');
+  document.getElementById('btn-domestic').classList.toggle('active', type === 'domestic');
+  document.getElementById('btn-international').classList.toggle('active', type === 'international');
+}
+
+// ── Carrier color helper ─────────────────────────────────────────────────────
+function carrierClass(code) {
+  if (!code) return 'carrier-XPO';
+  if (code.startsWith('UPS'))   return 'carrier-UPS';
+  if (code.startsWith('FEDEX')) return 'carrier-FedEx';
+  if (code.startsWith('DHL'))   return 'carrier-DHL';
+  if (code.startsWith('ODFL'))  return 'carrier-OldDom';
+  return 'carrier-XPO';
+}
+function carrierShort(name) {
+  if (!name) return '?';
+  const parts = name.split(' ');
+  return parts.length > 1 ? parts.slice(0,2).join('\n') : name.slice(0,6);
+}
+
+// ── Recommendation ───────────────────────────────────────────────────────────
+async function getRecommendation() {
+  const origin  = document.getElementById('inp-origin').value.trim().toUpperCase();
+  const weight  = parseFloat(document.getElementById('inp-weight').value);
+  const length  = parseFloat(document.getElementById('inp-length').value);
+  const width   = parseFloat(document.getElementById('inp-width').value);
+  const height  = parseFloat(document.getElementById('inp-height').value);
+  const deadline = parseInt(document.getElementById('inp-deadline').value);
+
+  if (!origin || isNaN(weight) || isNaN(length) || isNaN(width) || isNaN(height)) {
+    showRecError('Please fill in all required fields (origin state, weight, dimensions).');
+    return;
+  }
+
+  const body = {
+    origin_state: origin,
+    weight_lb: weight,
+    length_in: length,
+    width_in: width,
+    height_in: height,
+    deadline_days: deadline,
+    product_category: document.getElementById('inp-category').value || 'standard_parts',
+    dest_country: destType === 'international'
+      ? document.getElementById('inp-dest-country').value
+      : 'US',
+  };
+  if (destType === 'domestic') {
+    const ds = document.getElementById('inp-dest-state').value.trim().toUpperCase();
+    if (!ds) { showRecError('Please enter a destination state.'); return; }
+    body.dest_state = ds;
+  }
+
+  document.getElementById('rec-placeholder').classList.add('d-none');
+  document.getElementById('rec-results').classList.add('d-none');
+  document.getElementById('rec-loading').classList.remove('d-none');
+  document.getElementById('rec-error').classList.add('d-none');
+
+  try {
+    const resp = await fetch(`${API}/api/recommend`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      const err = await resp.json();
+      throw new Error(err.detail || 'Request failed');
+    }
+    const data = await resp.json();
+    lastRecData = data;
+    renderRecommendation(data);
+  } catch(e) {
+    showRecError(e.message);
+  } finally {
+    document.getElementById('rec-loading').classList.add('d-none');
+  }
+}
+
+function showRecError(msg) {
+  document.getElementById('rec-loading').classList.add('d-none');
+  document.getElementById('rec-placeholder').classList.add('d-none');
+  const el = document.getElementById('rec-error');
+  el.textContent = msg;
+  el.classList.remove('d-none');
+}
+
+function renderRecommendation(data) {
+  const sd  = data.shipment_details;
+  const pkg = data.packaging;
+  const recs = data.recommendations;
+  const box = data.recommended_box;
+  const lc  = data.lane_context;
+
+  const tierInfo = TIER_INFO[pkg?.handling_tier] || TIER_INFO.standard;
+
+  // ── Shipment summary ──────────────────────────────────────────────────────
+  if (sd.is_international) {
+    document.getElementById('rec-summary').innerHTML = `
+      <div class="row g-3">
+        <div class="col-sm-3">
+          <div class="kpi-label">Actual Weight</div>
+          <div class="fw-bold">${sd.actual_weight_lb.toFixed(1)} lbs
+            <span class="text-muted" style="font-size:.75rem">(${sd.actual_kg.toFixed(2)} kg)</span>
+          </div>
+          ${sd.eff_weight_lb > sd.actual_weight_lb
+            ? `<div class="text-muted" style="font-size:.75rem">After packaging: ${sd.eff_weight_lb.toFixed(1)} lbs</div>` : ''}
+        </div>
+        <div class="col-sm-3">
+          <div class="kpi-label">Air Chargeable</div>
+          <div class="fw-bold ${sd.dim_applies_air ? 'text-warning' : ''}">${sd.chargeable_kg.toFixed(2)} kg
+            ${sd.dim_applies_air ? '<i class="bi bi-exclamation-triangle-fill text-warning ms-1"></i>' : ''}
+          </div>
+          <div class="text-muted" style="font-size:.75rem">Vol: ${sd.volume_kg.toFixed(2)} kg (IATA /6000)</div>
+        </div>
+        <div class="col-sm-3">
+          <div class="kpi-label">Volume</div>
+          <div class="fw-bold">${sd.volume_cbm.toFixed(4)} CBM</div>
+          <div class="text-muted" style="font-size:.75rem">Container: ${sd.container_recommendation}</div>
+        </div>
+        <div class="col-sm-3">
+          <div class="kpi-label">Origin Region</div>
+          <div class="fw-bold">🌍 ${sd.origin_region.replace('US_', 'US ')}
+          </div>
+          <div class="text-muted" style="font-size:.75rem">
+            ${sd.eligible_modes.map(m => ({air:'✈ Air',ocean_lcl:'🚢 LCL',ocean_fcl:'🚢 FCL'}[m]||m)).join(' · ')}
+          </div>
+        </div>
+      </div>
+      ${sd.ocean_suppressed ? `<div class="alert alert-warning py-2 mb-0 mt-3">
+        <i class="bi bi-shield-exclamation me-1"></i>
+        Ocean freight suppressed — fragile product category requires air transport.
+      </div>` : ''}
+    `;
+  } else {
+    document.getElementById('rec-summary').innerHTML = `
+      <div class="row g-3">
+        <div class="col-sm-3">
+          <div class="kpi-label">Actual Weight</div>
+          <div class="fw-bold">${sd.actual_weight_lb.toFixed(1)} lbs</div>
+          ${sd.eff_weight_lb > sd.actual_weight_lb
+            ? `<div class="text-muted" style="font-size:.75rem">After packaging: ${sd.eff_weight_lb.toFixed(1)} lbs</div>` : ''}
+        </div>
+        <div class="col-sm-3">
+          <div class="kpi-label">DIM Weight</div>
+          <div class="fw-bold ${sd.dim_applies ? 'text-warning' : ''}">${sd.dim_weight_lb.toFixed(1)} lbs
+            ${sd.dim_applies ? '<i class="bi bi-exclamation-triangle-fill text-warning ms-1"></i>' : ''}
+          </div>
+          ${pkg?.padding_per_side_in > 0
+            ? `<div class="text-muted" style="font-size:.75rem">Incl. ${pkg.padding_per_side_in}" padding</div>` : ''}
+        </div>
+        <div class="col-sm-3">
+          <div class="kpi-label">Billed Weight</div>
+          <div class="fw-bold">${sd.billable_weight_lb.toFixed(1)} lbs</div>
+          <div class="text-muted" style="font-size:.75rem">${sd.eff_dims}</div>
+        </div>
+        <div class="col-sm-3">
+          <div class="kpi-label">Zone</div>
+          <div class="fw-bold">${sd.zone === 99 ? 'International' : 'Zone ' + sd.zone}
+            ${sd.freight_class ? `<span class="text-muted fs-6">· Cls ${sd.freight_class}</span>` : ''}
+          </div>
+        </div>
+      </div>
+      ${sd.dim_applies ? `<div class="alert alert-warning py-2 mb-0 mt-3">
+        <i class="bi bi-exclamation-triangle-fill me-1"></i>
+        DIM weight (${sd.dim_weight_lb.toFixed(1)} lbs) exceeds effective weight — carrier bills on volume.
+      </div>` : ''}
+      ${lc ? `<div class="mt-2 text-muted small">
+        Historical avg on Zone ${sd.zone}: <strong>${fmt(lc.historical_avg)}</strong>
+        &nbsp;·&nbsp; Best ever: <strong>${fmt(lc.historical_min)}</strong>
+      </div>` : ''}
+    `;
+  }
+
+  // ── Packaging breakdown card ──────────────────────────────────────────────
+  const pkgSection = document.getElementById('rec-savings-banner');
+  if (pkg && pkg.handling_tier !== 'standard') {
+    pkgSection.classList.remove('d-none');
+    pkgSection.innerHTML = `
+      <div class="packaging-card">
+        <div class="d-flex align-items-start gap-3">
+          <div style="font-size:1.8rem">📦</div>
+          <div class="flex-grow-1">
+            <div class="fw-bold mb-1">${pkg.category}
+              <span class="badge ${tierInfo.cls} ms-2 fw-normal">${pkg.handling_tier}</span>
+            </div>
+            <div class="row g-2 mt-1">
+              <div class="col-auto">
+                <span class="text-muted small">Padding:</span>
+                <strong class="ms-1 small">+${pkg.padding_per_side_in}" each side</strong>
+              </div>
+              <div class="col-auto">
+                <span class="text-muted small">Packing weight:</span>
+                <strong class="ms-1 small">+${pkg.extra_weight_lb} lbs</strong>
+              </div>
+              <div class="col-auto">
+                <span class="text-muted small">Materials:</span>
+                <strong class="ms-1 small text-danger">${fmt(pkg.material_cost_usd)}</strong>
+              </div>
+              ${pkg.carrier_surcharge_usd > 0 ? `<div class="col-auto">
+                <span class="text-muted small">Carrier surcharge:</span>
+                <strong class="ms-1 small text-danger">${fmt(pkg.carrier_surcharge_usd)}</strong>
+              </div>` : ''}
+              <div class="col-auto">
+                <span class="text-muted small">Total packing cost:</span>
+                <strong class="ms-1 small text-danger">${fmt(pkg.total_packaging_cost)}</strong>
+              </div>
+            </div>
+            ${pkg.ltl_suppressed ? `<div class="mt-1 text-warning small">
+              <i class="bi bi-shield-exclamation me-1"></i>LTL not recommended for this category (fragile items risk damage in LTL handling)
+            </div>` : ''}
+          </div>
+        </div>
+      </div>`;
+  } else {
+    pkgSection.classList.add('d-none');
+  }
+
+  // ── Carrier recommendation cards ─────────────────────────────────────────
+  const MODE_ICON  = {air: '✈', ocean_lcl: '🚢', ocean_fcl: '🚢'};
+  const MODE_LABEL = {air: 'Air Freight', ocean_lcl: 'Ocean LCL', ocean_fcl: 'Ocean FCL'};
+
+  const cardsHtml = recs.map((r, i) => {
+    const badgeColors = {'Best Rate':'best','Fastest':'fastest','Eco Choice':'eco'};
+    const badgesHtml = r.badges.map(b =>
+      `<span class="badge-${badgeColors[b]||'fastest'} me-1">${b}</span>`
+    ).join('');
+    const hasPackaging = (r.packaging_surcharge || 0) > 0;
+
+    if (r.mode) {
+      // ── International route card ──────────────────────────────────────────
+      const hub2Part = r.hub2_city
+        ? `<span class="text-muted mx-1">→</span><span class="hub-node">${r.hub2_city}<br><small>${r.hub2_code}</small></span>`
+        : '';
+      const reliabilityStars = '★'.repeat(Math.round(r.reliability_score/2)) + '☆'.repeat(5-Math.round(r.reliability_score/2));
+      const co2Color = r.co2_per_kg < 0.02 ? 'text-success' : r.co2_per_kg < 0.05 ? 'text-warning' : 'text-danger';
+      let freightDetail = '';
+      if (r.mode === 'air' && r.cost_detail) {
+        freightDetail = `${r.cost_detail.chargeable_kg} kg chargeable · ${fmt(r.cost_detail.rate_per_kg)}/kg · Base: ${fmt(r.cost_detail.base_rate)}`;
+      } else if (r.mode === 'ocean_lcl' && r.cost_detail) {
+        freightDetail = `${r.cost_detail.chargeable_cbm} CBM chargeable · ${fmt(r.cost_detail.rate_per_cbm)}/CBM`;
+      } else if (r.mode === 'ocean_fcl' && r.cost_detail) {
+        freightDetail = `${r.cost_detail.container_type} · ${r.cost_detail.volume_cbm} CBM`;
+      }
+      return `
+        <div class="rec-card mb-2 ${r.is_recommended ? 'best' : ''}">
+          <div class="row align-items-start g-2">
+            <div class="col-auto">
+              <div class="carrier-logo fw-bold" style="background:#1a3a5c;color:#fff;font-size:1.4rem;display:flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:10px">
+                ${MODE_ICON[r.mode]||'✈'}
+              </div>
+            </div>
+            <div class="col">
+              <div class="fw-semibold">${r.carrier_name} ${badgesHtml}</div>
+              <div class="text-muted small mb-1">${MODE_LABEL[r.mode]||r.mode} &nbsp;·&nbsp; ${r.transit_label}</div>
+              <div class="hub-path d-flex align-items-center flex-wrap gap-1 mb-1" style="font-size:.72rem">
+                <span class="hub-node origin">US<br><small>${sd.origin_region.replace('US_','')}</small></span>
+                <span class="text-muted mx-1">→</span>
+                <span class="hub-node">${r.hub1_city}<br><small>${r.hub1_code}</small></span>
+                ${hub2Part}
+                <span class="text-muted mx-1">→</span>
+                <span class="hub-node dest">${r.dest_port_city}<br><small>${r.dest_port_code}</small></span>
+              </div>
+              <div class="text-muted" style="font-size:.72rem">${freightDetail}</div>
+              <div class="d-flex gap-3 mt-1" style="font-size:.72rem">
+                <span class="${co2Color}">🌱 ${r.co2_per_kg} kg CO₂/kg</span>
+                <span class="text-muted">${reliabilityStars} ${r.reliability_score}/10</span>
+              </div>
+              ${r.notes ? `<div class="text-muted" style="font-size:.68rem;font-style:italic">${r.notes}</div>` : ''}
+            </div>
+            <div class="col-auto text-end">
+              <div class="cost-big">${fmt(r.cost)}</div>
+              <div class="text-muted" style="font-size:.72rem">+ ${fmt(pkg?.material_cost_usd||0)} materials</div>
+              <div class="fw-semibold text-dark" style="font-size:.85rem">Total: ${fmt(r.total_with_packaging || r.cost)}</div>
+              ${i > 0 ? `<div class="text-danger small">+${fmt(r.cost - recs[0].cost)} vs best</div>` : ''}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    // ── Domestic route card ────────────────────────────────────────────────
+    return `
+      <div class="rec-card mb-2 ${r.is_recommended ? 'best' : ''}">
+        <div class="row align-items-center g-2">
+          <div class="col-auto">
+            <div class="carrier-logo ${carrierClass(r.carrier)} fw-bold" style="white-space:pre-line;font-size:.6rem">
+              ${carrierShort(r.carrier_name)}
+            </div>
+          </div>
+          <div class="col">
+            <div class="fw-semibold">${r.carrier_name} ${badgesHtml}</div>
+            <div class="text-muted small">Transit: ${r.transit_days} day${r.transit_days>1?'s':''} &nbsp;·&nbsp; ${r.carrier_type.toUpperCase()}</div>
+            ${r.cost_detail ? `
+            <div class="text-muted" style="font-size:.75rem">
+              ${r.cost_detail.base_rate != null
+                ? `Freight: ${fmt(r.freight_cost)}${hasPackaging ? ` + Surcharge: ${fmt(r.packaging_surcharge)}` : ''}`
+                : `Rate: ${fmt(r.cost_detail.rate_per_cwt)}/cwt · Class ${r.cost_detail.freight_class} · ${r.cost_detail.distance_band}`
+              }
+            </div>` : ''}
+          </div>
+          <div class="col-auto text-end">
+            <div class="cost-big">${fmt(r.cost)}</div>
+            <div class="text-muted" style="font-size:.72rem">+ ${fmt(pkg?.material_cost_usd||0)} materials</div>
+            <div class="fw-semibold text-dark" style="font-size:.85rem">Total: ${fmt(r.total_with_packaging || r.cost)}</div>
+            ${i > 0 ? `<div class="text-danger small">+${fmt(r.cost - recs[0].cost)} vs best</div>` : ''}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+  document.getElementById('rec-cards').innerHTML = cardsHtml
+    || '<p class="text-muted">No carriers available for these parameters.</p>';
+
+  // ── Box recommendation ────────────────────────────────────────────────────
+  const recBoxEl = document.getElementById('rec-box');
+  if (box?.name) {
+    recBoxEl.innerHTML = `
+      <div class="d-flex align-items-center gap-3">
+        <div style="font-size:2rem">📦</div>
+        <div>
+          <div class="fw-bold">Recommended Box: ${box.name}</div>
+          <div class="text-muted small">
+            ${box.length_in}" × ${box.width_in}" × ${box.height_in}"
+            &nbsp;·&nbsp; Max ${box.max_weight_lb} lbs
+            &nbsp;·&nbsp; Box cost ${fmt(box.unit_cost)}
+            ${pkg?.material_cost_usd > 0
+              ? `&nbsp;·&nbsp; <span class="text-warning">+${fmt(pkg.material_cost_usd)} packing materials</span>` : ''}
+          </div>
+        </div>
+      </div>`;
+    recBoxEl.classList.remove('d-none');
+  } else {
+    recBoxEl.innerHTML = '';
+    recBoxEl.classList.add('d-none');
+  }
+
+  document.getElementById('rec-results').classList.remove('d-none');
+}
+
+// ── Analytics ────────────────────────────────────────────────────────────────
+let chartCarrier = null;
+let chartMonthly = null;
+let analyticsLoaded = false;
+let analyticsCache = null;   // raw USD data — never re-fetched, just re-rendered
+
+const CARRIER_COLORS = {
+  'UPS_GROUND': '#351c75','UPS_2DAY': '#5e35b1','UPS_OVERNIGHT': '#7e57c2',
+  'FEDEX_GROUND': '#e65100','FEDEX_2DAY': '#ef6c00','FEDEX_OVERNIGHT': '#ff8f00',
+  'DHL_EXPRESS': '#d4a600','DHL_ECONOMY': '#f5cf5a',
+  'ODFL_LTL': '#1565c0','XPO_LTL': '#006064',
+};
+
+function renderAnalytics(summary, byCarrier, monthly, byDiv) {
+  const mul = currentCurrency === 'INR' ? USD_TO_INR : 1;
+
+  // ── KPI cards ────────────────────────────────────────────────────────────
+  document.getElementById('kpi-row').innerHTML = `
+    <div class="col-sm-6 col-xl-3">
+      <div class="kpi-card">
+        <div class="kpi-label">Total Shipments</div>
+        <div class="kpi-val">${summary.total_shipments?.toLocaleString()}</div>
+        <div class="text-muted small">${summary.date_range?.start} – ${summary.date_range?.end}</div>
+      </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+      <div class="kpi-card accent">
+        <div class="kpi-label">Total Shipping Spend</div>
+        <div class="kpi-val">${fmtK(summary.total_spend)}</div>
+        <div class="text-muted small">Avg ${fmt(summary.avg_cost_per_shipment)}/shipment</div>
+      </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+      <div class="kpi-card green">
+        <div class="kpi-label">Savings Opportunity</div>
+        <div class="kpi-val text-success">${fmtK(summary.total_savings_opp)}</div>
+        <div class="text-muted small">${summary.savings_pct}% of total spend</div>
+      </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+      <div class="kpi-card">
+        <div class="kpi-label">Optimal Choices</div>
+        <div class="kpi-val">${summary.pct_optimal_choices}%</div>
+        <div class="text-muted small">DIM uplift avg ${summary.avg_dim_uplift_pct}%</div>
+      </div>
+    </div>`;
+
+  // ── Doughnut: spend by carrier ────────────────────────────────────────────
+  const top8 = byCarrier.slice(0, 8);
+  const totalSpend = byCarrier.reduce((a, b) => a + b.total_spend, 0);
+  if (chartCarrier) chartCarrier.destroy();
+  chartCarrier = new Chart(document.getElementById('chart-carrier'), {
+    type: 'doughnut',
+    data: {
+      labels: top8.map(r => r.carrier_name || r.service_code.replace(/_/g, ' ')),
+      datasets: [{
+        data: top8.map(r => r.total_spend * mul),
+        backgroundColor: top8.map(r => CARRIER_COLORS[r.service_code] || '#aaa'),
+        borderWidth: 2, borderColor: '#fff',
+      }],
+    },
+    options: {
+      plugins: {
+        legend: { position: 'right', labels: { font: { size: 11 }, boxWidth: 12 } },
+        tooltip: {
+          callbacks: {
+            label: ctx => {
+              const usdVal = top8[ctx.dataIndex].total_spend;
+              const pct = (usdVal / totalSpend * 100).toFixed(1);
+              return ` ${fmtK(usdVal)} (${pct}%)`;
+            }
+          }
+        }
+      },
+      cutout: '58%',
+    }
+  });
+
+  // ── Bar: monthly spend ────────────────────────────────────────────────────
+  if (chartMonthly) chartMonthly.destroy();
+  chartMonthly = new Chart(document.getElementById('chart-monthly'), {
+    type: 'bar',
+    data: {
+      labels: monthly.map(r => r.month),
+      datasets: [
+        {
+          label: 'Total Spend',
+          data: monthly.map(r => r.total_spend * mul),
+          backgroundColor: 'rgba(26,58,92,0.75)',
+          borderRadius: 3,
+          order: 2,
+        },
+        {
+          label: 'Savings Opportunity',
+          data: monthly.map(r => r.savings_opp * mul),
+          backgroundColor: 'rgba(240,165,0,0.65)',
+          borderRadius: 3,
+          order: 1,
+        },
+      ],
+    },
+    options: {
+      plugins: { legend: { labels: { font: { size: 11 } } } },
+      scales: {
+        x: { ticks: { font: { size: 9 }, maxTicksLimit: 12 } },
+        y: {
+          ticks: {
+            callback: v => {
+              // v is already in the display currency (USD or INR*mul)
+              if (currentCurrency === 'INR') {
+                if (v >= 1e7) return '₹' + (v/1e7).toFixed(1) + ' Cr';
+                if (v >= 1e5) return '₹' + (v/1e5).toFixed(1) + ' L';
+                return '₹' + (v/1000).toFixed(0) + 'K';
+              }
+              return '$' + (v/1000).toFixed(0) + 'K';
+            }
+          }
+        },
+      },
+    }
+  });
+
+  // ── Division table ────────────────────────────────────────────────────────
+  document.getElementById('div-tbody').innerHTML = byDiv.map(d => `
+    <tr>
+      <td class="fw-semibold">${d.division}</td>
+      <td class="text-end">${d.shipment_count?.toLocaleString()}</td>
+      <td class="text-end">${fmtK(d.total_spend)}</td>
+      <td class="text-end">${fmt(d.avg_cost)}</td>
+      <td class="text-end text-success fw-semibold">${fmtK(d.savings_opp)}</td>
+      <td class="text-end">
+        <span class="badge ${d.savings_pct > 12 ? 'bg-danger' : d.savings_pct > 7 ? 'bg-warning text-dark' : 'bg-success'}">${d.savings_pct}%</span>
+      </td>
+      <td class="text-end">${d.pct_optimal}%</td>
+      <td><span class="badge bg-secondary">${d.top_carrier || '—'}</span></td>
+    </tr>`).join('');
+}
+
+async function loadAnalytics() {
+  if (analyticsLoaded && analyticsCache) {
+    // Already fetched — just re-render with current currency
+    renderAnalytics(...analyticsCache);
+    return;
+  }
+
+  const [summary, byCarrier, monthly, byDiv] = await Promise.all([
+    fetch(`${API}/api/analytics/summary`).then(r => r.json()),
+    fetch(`${API}/api/analytics/spend-by-carrier`).then(r => r.json()),
+    fetch(`${API}/api/analytics/monthly-spend`).then(r => r.json()),
+    fetch(`${API}/api/analytics/by-division`).then(r => r.json()),
+  ]);
+
+  analyticsCache = [summary, byCarrier, monthly, byDiv];
+  analyticsLoaded = true;
+  renderAnalytics(summary, byCarrier, monthly, byDiv);
+}
+
+// ── Shipment History ─────────────────────────────────────────────────────────
+async function loadHistory(page) {
+  histCurrentPage = page;
+  document.getElementById('history-loading').classList.remove('d-none');
+  document.getElementById('history-tbody').innerHTML = '';
+
+  const params = new URLSearchParams({ page, page_size: 50 });
+  const division = document.getElementById('filter-division').value;
+  const carrier  = document.getElementById('filter-carrier').value;
+  const from_    = document.getElementById('filter-from').value;
+  const to_      = document.getElementById('filter-to').value;
+  const subopt   = document.getElementById('filter-suboptimal').checked;
+
+  if (division) params.set('division', division);
+  if (carrier)  params.set('carrier', carrier);
+  if (from_)    params.set('date_from', from_);
+  if (to_)      params.set('date_to', to_);
+  if (subopt)   params.set('suboptimal_only', 'true');
+
+  try {
+    const resp = await fetch(`${API}/api/shipments?${params}`);
+    const data = await resp.json();
+    histTotalPages = Math.ceil(data.total / 50);
+
+    document.getElementById('history-total-label').textContent =
+      `Showing ${data.data.length} of ${data.total.toLocaleString()} shipments`;
+    document.getElementById('btn-page-info').textContent =
+      `Page ${page} / ${histTotalPages}`;
+    document.getElementById('btn-prev').disabled = page <= 1;
+    document.getElementById('btn-next').disabled = page >= histTotalPages;
+
+    document.getElementById('history-tbody').innerHTML = data.data.map(r => `
+      <tr class="${r.savings_opportunity > 0 ? 'table-suboptimal' : ''}">
+        <td>${r.shipment_date}</td>
+        <td>${r.division.replace('BW ','')}</td>
+        <td>${r.origin_state} → ${r.dest_country !== 'US' ? (COUNTRY_NAMES[r.dest_country] || r.dest_country) : r.destination}</td>
+        <td class="text-end">${r.weight_lb?.toFixed(1)}</td>
+        <td class="text-end">${r.billable_weight_lb?.toFixed(1)}</td>
+        <td><span class="badge bg-secondary" style="font-size:.72rem">${(r.carrier||'').replace('_',' ')}</span></td>
+        <td class="text-end fw-semibold">${fmt(r.actual_cost)}</td>
+        <td><span class="badge bg-light text-dark" style="font-size:.72rem">${r.optimal_carrier_name || (r.optimal_carrier||'').replace(/_/g,' ')}</span></td>
+        <td class="text-end text-muted">${fmt(r.optimal_cost)}</td>
+        <td class="text-end ${r.savings_opportunity > 0 ? 'text-danger fw-semibold' : 'text-muted'}">
+          ${r.savings_opportunity > 0 ? '+'+fmt(r.savings_opportunity) : '—'}
+        </td>
+      </tr>`).join('');
+  } finally {
+    document.getElementById('history-loading').classList.add('d-none');
+  }
+}
+
+function historyPage(delta) {
+  const next = histCurrentPage + delta;
+  if (next >= 1 && next <= histTotalPages) loadHistory(next);
+}
+
+// Init on load
+onCategoryChange();
+</script>
+</body>
+</html>
